@@ -502,6 +502,8 @@ for (const viewport of viewports) {
       await branch.press('ArrowDown')
       await branch.press('Enter')
       await page.locator('#equipment-type').selectOption('test-type')
+      await page.locator('#job-type').selectOption('test-job')
+      await expect(page.locator('#job-type')).toHaveAttribute('aria-required', 'true')
       await page.locator('#opportunity-building').fill('Test building / Immeuble de démonstration')
       await selectCustomerMasters(page)
       await expect(page.locator('#customer-email')).toHaveValue('draft@example.invalid')
@@ -1526,6 +1528,7 @@ async function completeDraft(page, viewport = { width: 1366, height: 768 }, lang
   await page.locator('#branch-select').press('ArrowDown')
   await page.locator('#branch-select').press('Enter')
   await page.locator('#equipment-type').selectOption('test-type')
+  await page.locator('#job-type').selectOption('test-job')
   await page.locator('#opportunity-building').fill('Building 42')
   await selectCustomerMasters(page)
   await next(page)
@@ -2139,14 +2142,14 @@ test('package preview rates query current branch mechanic cost data from Dataver
         await selling.fill('55.25')
       }
       await selling.fill('')
-      await expect(selling).toHaveValue('')
-      await expect(selling).toHaveAttribute('aria-invalid', 'true')
+      await expect(selling).toHaveValue('40.376')
+      await expect(selling).toHaveAttribute('aria-invalid', 'false')
       await cost.fill('0')
       await page.getByRole('button', { name: fr ? 'Calculer et retourner aux forfaits' : 'Calculate and return to packages', exact: true }).click()
       await page.locator('.draft-save-action').click()
       expect(await page.evaluate(() => window.__draftCalls || [])).toEqual([])
       await expect(cost).toHaveAttribute('aria-invalid', 'true')
-      await expect(selling).toHaveAttribute('aria-invalid', 'true')
+      await expect(selling).toHaveAttribute('aria-invalid', 'false')
       await cost.fill('8.50')
       await selling.fill('55.25')
       await expect(md04).toHaveValue(fr ? '7,73178 USD' : '7.73178 USD')
@@ -2161,12 +2164,15 @@ test('package preview rates query current branch mechanic cost data from Dataver
       await manual.getByRole('combobox', { name: label('Part number', 'Numéro de pièce'), exact: true }).fill('MANUAL-001')
       await manual.getByRole('combobox', { name: label('Part number', 'Numéro de pièce'), exact: true }).press('Escape')
       await manual.getByRole('spinbutton', { name: fr ? 'Coût unitaire' : 'Unit cost', exact: true }).fill('12.50')
+      await manual.getByRole('spinbutton', { name: label('Unit Sell Price', 'Prix de vente unitaire'), exact: true }).fill('20')
       await expect(total).toHaveValue(fr ? '50,50 USD' : '50.50 USD')
       await manual.getByRole('combobox', { name: label('Part number', 'Numéro de pièce'), exact: true }).fill('')
-      await expect(manual.getByRole('alert')).toHaveText(label('Enter a part number.', 'Saisissez un numéro de pièce.'))
+      await expect(manual.getByRole('alert').filter({ hasText: label('Enter a part number.', 'Saisissez un numéro de pièce.') }))
+        .toHaveText(label('Enter a part number.', 'Saisissez un numéro de pièce.'))
       await expect(page.locator('.draft-save-action')).toBeEnabled()
       await manual.getByRole('combobox', { name: label('Part number', 'Numéro de pièce'), exact: true }).fill('MANUAL-001')
       await manual.getByRole('combobox', { name: label('Part number', 'Numéro de pièce'), exact: true }).press('Escape')
+      await manual.getByRole('spinbutton', { name: label('Unit Sell Price', 'Prix de vente unitaire'), exact: true }).fill('20')
       await expect(page.locator('body')).toHaveJSProperty('scrollWidth', width)
       await page.getByRole('button', { name: fr ? 'Calculer et retourner aux forfaits' : 'Calculate and return to packages', exact: true }).click()
       await expect(page.locator('#package-search')).toBeVisible()
@@ -2228,6 +2234,7 @@ test('package preview rates query current branch mechanic cost data from Dataver
     await partNumber.fill('MANUAL-1')
     await partNumber.press('Escape')
     await material.getByRole('spinbutton', { name: 'Unit cost', exact: true }).fill('25')
+    await material.getByRole('spinbutton', { name: 'Unit Sell Price', exact: true }).fill('30')
     await page.getByRole('button', { name: 'Calculate and return to packages', exact: true }).click()
     await expect(page.locator('#package-search')).toBeVisible()
     await expect(page.locator('.draft-save-action')).toBeEnabled()
@@ -2385,6 +2392,7 @@ for (const language of ['en', 'fr']) for (const width of [320, 1366]) {
     }).click()
     await material.getByRole('combobox', { name: label('Part number', 'Numéro de pièce'), exact: true }).fill('P-100')
     await material.getByRole('spinbutton', { name: label('Unit cost', 'Coût unitaire'), exact: true }).fill('10')
+    await material.getByRole('spinbutton', { name: label('Unit Sell Price', 'Prix de vente unitaire'), exact: true }).fill('20')
     const equipment = material.getByRole('combobox', { name: label('Equipment Number', 'Numéro d’équipement'), exact: true })
     await expect(material.getByRole('textbox', { name: 'Description', exact: true })).toHaveValue('')
     await expect(page.getByRole('alert').filter({ hasText: /CSTM labor lines need|Les lignes de main-d’œuvre CSTM exigent/ })).toHaveCount(1)
@@ -2441,7 +2449,7 @@ for (const language of ['en', 'fr']) {
         buffer: Buffer.from(await workbook.xlsx.writeBuffer()) }
     }
     const laborFile = await file(book.worksheets[0].getRow(1).values.slice(1),
-      [[equipment, 1, 2, 3, 4, 5, 6]], 'Labor.xlsx')
+      [[equipment, 15.125, 25.207, 11.5, 19.167, 5, 6]], 'Labor.xlsx')
     const laborRows = root.locator('.custom-labor-row')
     page.once('dialog', dialog => dialog.dismiss())
     await laborPanel.locator('input[type="file"]').setInputFiles(laborFile)
@@ -2450,13 +2458,15 @@ for (const language of ['en', 'fr']) {
     page.once('dialog', dialog => dialog.accept())
     await laborPanel.locator('input[type="file"]').setInputFiles(laborFile)
     await expect(laborRows).toHaveCount(1)
-    for (const [index, hours] of ['1', '2', '3', '4', '5', '6'].entries())
+    for (const [index, hours] of ['15.13', '25.21', '11.5', '19.17', '5', '6'].entries())
       await expect(laborRows.first().getByRole('spinbutton').nth(index)).toHaveValue(hours)
     const mechanicHours = laborRows.first().getByRole('spinbutton', { name: fr ? 'Mécanicien ST' : 'Mechanic ST', exact: true })
     await mechanicHours.fill('')
-    await mechanicHours.pressSequentially('1.25')
+    await mechanicHours.pressSequentially('1.255')
     await expect(mechanicHours).toBeFocused()
-    await expect(mechanicHours).toHaveValue('1.25')
+    await expect(mechanicHours).toHaveValue('1.255')
+    await mechanicHours.press('Tab')
+    await expect(mechanicHours).toHaveValue('1.26')
     await expect(laborRows.first().getByRole('combobox', { name: fr ? 'Numéro d’équipement' : 'Equipment Number', exact: true })).toHaveValue(equipment)
     const materialHeaders = ['Equipment Number', 'Material Description', 'Vendor Name', 'Part Mfg', 'Part #', 'Quantity', 'Unit Cost']
     const bad = await file(materialHeaders, [[equipment, 'Incomplete', 'Vendor', 'Non-KONE', 'P1', 1, -2]], 'Bad.xlsx')
@@ -2470,38 +2480,62 @@ for (const language of ['en', 'fr']) {
     const materialBook = new ExcelJS.Workbook()
     await materialBook.xlsx.readFile(await downloaded.path())
     const bulkHeaders = materialBook.worksheets[0].getRow(1).values.slice(1)
-    expect(bulkHeaders).toEqual([...materialHeaders, 'Unit Sell Price', 'Unlisted Part'])
-    const invalidOverride = await file(bulkHeaders, [[equipment, '', '', 'KONE', 'TEST-PART-001', 1, '', -1]], 'BadOverride.xlsx')
+    expect(bulkHeaders).toEqual(['Equipment Number', 'Material Description', 'Description spacer 1', 'Description spacer 2',
+      'Vendor Name', 'Part Mfg', 'Part #', 'Quantity', 'Unit Cost', 'Source Total Cost (not imported)', 'Unit Sell Price', 'Unlisted Part'])
+    const invalidOverride = await file(bulkHeaders, [[equipment, '', '', '', '', 'KONE', 'TEST-PART-001', 1, '', '', -1]], 'BadOverride.xlsx')
     await materialPanel.locator('input[type="file"]').setInputFiles(invalidOverride)
     await expect(materialPanel.getByRole('alert')).toContainText('Unit Sell Price')
     await expect(materialRows).toHaveCount(1)
     page.once('dialog', dialog => dialog.accept())
     await materialPanel.locator('input[type="file"]').setInputFiles(await file(bulkHeaders,
-      [[equipment, 'Imported bracket', 'Synthetic vendor', 'Non-KONE', 'P1', 2, 12.5],
-        [equipment, '', '', 'KONE', 'TEST-PART-001', 3, ''],
-        [equipment, '', '', 'KONE', 'TEST-PART-001', 2, 8.12345, 50.25]], 'Materials.xlsx'))
-    await expect(materialPanel.getByRole('status')).toContainText(fr ? '3 lignes' : '3 rows')
+      [[equipment, 'Imported bracket', '', '', 'Synthetic vendor', 'Non-KONE', 'P1', 2, 12.34567890123, 24.69, 20],
+        [equipment, '', '', '', '', 'KONE', 'TEST-PART-001', 3, ''],
+        [equipment, '', '', '', '', 'KONE', 'TEST-PART-001', 2, 8.12345, '', 50.25],
+        [equipment, 'Unlisted part', '', '', 'KONE', 'KONE', 'NONE-123', 1, 25, 25, 35, 'Yes']], 'Materials.xlsx'))
+    await expect(materialPanel.getByRole('status')).toContainText(fr ? '4 lignes' : '4 rows')
     await expect(materialRows.first().getByRole('textbox', { name: 'Description', exact: true })).toHaveValue('Imported bracket')
     const overrideRow = materialRows.nth(2)
     await expect(overrideRow.getByRole('spinbutton', { name: fr ? 'Coût unitaire' : 'Unit cost', exact: true })).toHaveValue('8.12345')
     await expect(overrideRow.getByRole('spinbutton', { name: fr ? 'Prix de vente unitaire' : 'Unit Sell Price', exact: true })).toHaveValue('50.25')
     await expect(overrideRow.getByRole('textbox', { name: fr ? 'Coût unitaire MD04' : 'MD04 Unit Cost', exact: true })).toHaveValue(fr ? '7,73178 USD' : '7.73178 USD')
     await expect(overrideRow.getByRole('textbox', { name: fr ? 'Prix unitaire VK13' : 'VK13 Unit Price', exact: true })).toHaveValue(fr ? '40,376 USD' : '40.376 USD')
+    const unlisted = materialRows.nth(3)
+    const unlistedPrice = unlisted.getByRole('spinbutton', { name: fr ? 'Prix de vente unitaire' : 'Unit Sell Price', exact: true })
+    await expect(unlistedPrice).toHaveValue('35')
+    const manualPrice = materialRows.first().getByRole('spinbutton', { name: fr ? 'Prix de vente unitaire' : 'Unit Sell Price', exact: true })
+    await manualPrice.fill('')
+    await page.locator('.draft-save-action').click()
+    await expect(manualPrice).toHaveAttribute('aria-invalid', 'true')
+    await expect(page.locator('.draft-saved')).toHaveCount(0)
+    await manualPrice.fill('20.12345678905')
+    await manualPrice.press('Tab')
+    await expect(manualPrice).toHaveValue('20.1234567891')
+    const manualCost = materialRows.first().getByRole('spinbutton', { name: fr ? 'Coût unitaire' : 'Unit cost', exact: true })
+    await manualCost.fill('12.34567890125')
+    await manualCost.press('Tab')
+    await expect(manualCost).toHaveValue('12.3456789013')
+    const defaultPrice = materialRows.nth(1).getByRole('spinbutton', { name: fr ? 'Prix de vente unitaire' : 'Unit Sell Price', exact: true })
+    await defaultPrice.focus()
+    await defaultPrice.press('Tab')
     await page.locator('.draft-save-action').click()
     await expect(page.locator('.draft-saved')).toBeVisible()
     const saved = await page.evaluate(() => window.__draftSaved)
     expect(saved.laborLines).toHaveLength(6)
     expect(saved.laborLines.every(line => line.equipmentNumber === equipment && line.packageId === 'catalog-custom')).toBe(true)
-    expect(saved.laborLines.find(line => line.role === 126110000 && line.time === 126110000).hours).toBe(1.25)
-    await expect(laborRows.first().locator('output')).toHaveText(fr ? '4 250,00 USD' : '4,250.00 USD', { useInnerText: true })
-    expect(saved.materialLines[0]).toMatchObject({ equipmentNumber: equipment, quantity: 2, unitCost: 12.5, pricingSource: 'manual' })
+    expect(saved.laborLines.find(line => line.role === 126110000 && line.time === 126110000).hours).toBe(1.26)
+    await expect(laborRows.first().locator('output')).toHaveText(fr ? '13 628,00 USD' : '13,628.00 USD', { useInnerText: true })
+    expect(saved.materialLines[0]).toMatchObject({ equipmentNumber: equipment, quantity: 2, unitCost: 12.3456789013,
+      vendor: 'Synthetic vendor', sellingPrice: 20.1234567891, pricingSource: 'manual' })
     expect(saved.materialLines[1]).toMatchObject({ equipmentNumber: equipment, quantity: 3,
       catalogPartId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', unitCost: 7.73178, unitPrice: 40.376,
       partType: 'kone', description: 'Test catalog motor' })
     expect(saved.materialLines[1].unitCostOverride).toBeUndefined()
+    expect(saved.materialLines[1].sellingPrice).toBeUndefined()
     expect(saved.materialLines[2]).toMatchObject({ equipmentNumber: equipment, quantity: 2,
       catalogPartId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', unitCost: 8.12345, unitCostOverride: 8.12345,
       unitPrice: 40.376, sellingPrice: 50.25 })
+    expect(saved.materialLines[3]).toMatchObject({ equipmentNumber: equipment, part: 'NONE-123',
+      partType: 'kone', pricingSource: 'manual', unitCost: 25, sellingPrice: 35, markupPercent: 10 })
     await laborPanel.scrollIntoViewIfNeeded()
     await page.screenshot({ path: testInfo.outputPath('cost-import-panel.png') })
     await root.locator('.custom-labor-grid').scrollIntoViewIfNeeded()
@@ -2550,6 +2584,7 @@ test('package costs show immediately and each CSTM requires separate positive en
     await expect(page.locator('.custom-cost-lines')).toBeVisible()
     await expect(page.locator('.draft-save-action')).toBeEnabled()
     await material.getByRole('spinbutton', { name: 'Unit cost', exact: true }).fill('25')
+    await material.getByRole('spinbutton', { name: 'Unit Sell Price', exact: true }).fill('30')
     if (index === 0) {
       await expect(page.getByLabel('Material', { exact: true })).toHaveValue('50.00 USD')
     }
@@ -2723,6 +2758,7 @@ for (const width of [320, 1366]) {
     await material.getByRole('combobox', { name: 'Part number', exact: true }).fill('MOTOR-1')
     await material.getByRole('spinbutton', { name: 'Quantity', exact: true }).fill('2')
     await material.getByRole('spinbutton', { name: 'Unit cost', exact: true }).fill('25')
+    await material.getByRole('spinbutton', { name: 'Unit Sell Price', exact: true }).fill('30')
     await expect(editor.getByRole('button', { name: /Expand all|Collapse all/ })).toHaveCount(0)
     await expect(editor.locator('.custom-labor-row input')).toHaveCount(6)
     await page.screenshot({ path: testInfo.outputPath('editable-cost-grid.png'), fullPage: true })
@@ -2914,6 +2950,7 @@ for (const language of ['en', 'fr']) {
     await material.getByRole('combobox', { name: fr ? 'Numéro de pièce' : 'Part number', exact: true }).fill('MOTOR-1')
     await material.getByRole('spinbutton', { name: fr ? 'Quantité' : 'Quantity', exact: true }).fill('2')
     await material.getByRole('spinbutton', { name: fr ? 'Coût unitaire' : 'Unit cost', exact: true }).fill('25')
+    await material.getByRole('spinbutton', { name: fr ? 'Prix de vente unitaire' : 'Unit Sell Price', exact: true }).fill('30')
     await page.getByRole('button', {
       name: fr ? 'Calculer et retourner aux forfaits' : 'Calculate and return to packages', exact: true,
     }).click()
@@ -2996,6 +3033,7 @@ test('Account is required for saving and fetched Contact details are read-only',
   await page.locator('#branch-select').press('ArrowDown')
   await page.locator('#branch-select').press('Enter')
   await page.locator('#equipment-type').selectOption('test-type')
+  await page.locator('#job-type').selectOption('test-job')
   await page.locator('#opportunity-building').fill('Building 42')
 
   const email = page.locator('#customer-email')
@@ -3058,6 +3096,7 @@ for (const language of ['en', 'fr']) {
       await page.locator('#branch-select').press('ArrowDown')
       await page.locator('#branch-select').press('Enter')
       await page.locator('#equipment-type').selectOption('test-type')
+      await page.locator('#job-type').selectOption('test-job')
       await page.locator('#opportunity-building').fill('Synthetic building')
       await page.locator('#account-master-search').fill('Acme')
       await page.locator('#account-master-options button').first().click()
@@ -3125,6 +3164,7 @@ for (const language of ['en', 'fr']) {
     await page.locator('#branch-select').press('Enter')
     await expect(nextButton).toBeEnabled()
     await page.locator('#equipment-type').selectOption('test-type')
+    await page.locator('#job-type').selectOption('test-job')
     await expect(nextButton).toBeEnabled()
     await page.locator('#opportunity-building').fill('Synthetic building')
     await expect(page.locator('#customer-email')).toHaveValue('')
@@ -3219,6 +3259,11 @@ test('opening a legacy CSTM subset marks the expansion unsaved without changing 
   await expect(page.locator('.selected-package-group .package-equipment-selection')).toHaveCount(0)
   await expect(page.locator('.selected-package-group .equipment-package-card h4')).toHaveText(['TEST123', 'TEST456'])
   await page.locator('.draft-save-action').click()
+  await expect(page.locator('.draft-error')).toContainText('Enter a positive selling price')
+  await page.getByRole('button', { name: 'Edit CSTM costs', exact: true }).click()
+  await page.locator('.custom-material-row').getByRole('spinbutton', { name: 'Unit Sell Price', exact: true }).fill('20')
+  await page.getByRole('button', { name: 'Calculate and return to packages', exact: true }).click()
+  await page.locator('.draft-save-action').click()
   await expect(page.locator('.draft-saved')).toBeVisible()
   expect(await page.evaluate(() => window.__draftSaved.packages[0])).toMatchObject({
     equipmentNumbers: null, allEquipment: true,
@@ -3276,6 +3321,7 @@ for (const [language, width] of [['en', 1366], ['fr', 320]]) {
     await page.locator('#branch-select').press('ArrowDown')
     await page.locator('#branch-select').press('Enter')
     await page.locator('#equipment-type').selectOption('test-type')
+    await page.locator('#job-type').selectOption('test-job')
     await page.locator('#opportunity-building').fill('Synthetic building')
     await next(page)
     for (let i = 1; i <= 5; i++) {
@@ -3520,6 +3566,7 @@ for (const language of ['en', 'fr']) test(`Optional location dropdown permits em
   await page.locator('#branch-select').press('ArrowDown')
   await page.locator('#branch-select').press('Enter')
   await page.locator('#equipment-type').selectOption('test-type')
+  await page.locator('#job-type').selectOption('test-job')
   await page.evaluate(() => {
     window.__accountLocationDescriptions = { 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa': ['Building A', 'Building B'] }
   })
@@ -3666,6 +3713,7 @@ for (const language of ['en', 'fr']) test(`Cached defaults preserve adaptive loc
   await page.locator('#branch-select').press('ArrowDown')
   await page.locator('#branch-select').press('Enter')
   await page.locator('#equipment-type').selectOption('test-type')
+  await page.locator('#job-type').selectOption('test-job')
   const scenarios = [
     { names: ['Incomplete sole location'], expected: 'Incomplete sole location', incomplete: true },
     { names: ['First location', 'Second location'], expected: 'Second location', incomplete: false },
@@ -3801,7 +3849,7 @@ for (const [language, width] of [['en', 1366], ['fr', 390]]) {
     await expect(save).toBeEnabled()
     await expect(page.locator('.field-error')).toHaveCount(0)
     await nextButton.click()
-    for (const id of ['estimate-title', 'branch-select', 'equipment-type'])
+    for (const id of ['estimate-title', 'branch-select', 'equipment-type', 'job-type'])
       await expect(page.locator(`#${id}-error`)).toHaveText(language === 'fr' ? 'Champ obligatoire.' : 'Required field.')
     await expect(page.locator('#estimate-title')).toBeFocused()
     await page.locator('#estimate-title').fill(' \t\n')
@@ -3821,6 +3869,7 @@ for (const [language, width] of [['en', 1366], ['fr', 390]]) {
     await page.locator('#branch-select').press('ArrowDown')
     await page.locator('#branch-select').press('Enter')
     await page.locator('#equipment-type').selectOption('test-type')
+    await page.locator('#job-type').selectOption('test-job')
     await page.locator('#opportunity-building').fill('Location')
     await nextButton.click()
     await nextButton.click()
@@ -3919,6 +3968,7 @@ const requiredFieldCases = [
   { id: 'customer-name', property: 'customer' },
   { id: 'customer-email', property: 'email' },
   { id: 'equipment-type', property: 'equipmentTypeId' },
+  { id: 'job-type', property: 'jobTypeId' },
   { id: 'draft-province', property: 'stateId', disabled: true },
   { id: 'draft-currency', currency: true },
   { id: 'request-re_proposallanguage', field: 're_proposallanguage' },
@@ -3964,6 +4014,27 @@ for (const language of ['en', 'fr']) {
       call.mode === 'save' || call.mode === 'submit'))).toEqual([])
   })
 }
+
+for (const language of ['en', 'fr']) test(`Job type is required before proceeding (${language})`, async ({ page }) => {
+  await mockData(page, language, 'light')
+  await page.goto('/')
+  await page.locator('.main-nav .nav-item').nth(1).click()
+  await page.locator('#estimate-title').fill('Job type validation')
+  await page.locator('#branch-select').fill('020')
+  await page.locator('#branch-select').press('ArrowDown')
+  await page.locator('#branch-select').press('Enter')
+  await page.locator('#equipment-type').selectOption('test-type')
+  await expect(page.locator('label[for="job-type"] .required')).toHaveText('*')
+  await expect(page.locator('#job-type')).toHaveAttribute('aria-required', 'true')
+  await page.locator('.footer-actions .button').click()
+  await expect(page.locator('#job-type-error')).toHaveText(language === 'fr' ? 'Champ obligatoire.' : 'Required field.')
+  await expect(page.locator('#job-type')).toBeFocused()
+  expect(await page.evaluate(() => window.__draftCalls ?? [])).toEqual([])
+  await page.locator('#job-type').selectOption('test-job')
+  await expect(page.locator('#job-type-error')).toHaveCount(0)
+  await page.locator('.footer-actions .button').click()
+  await expect(page.locator('#equipment-search')).toBeVisible()
+})
 
 for (const language of ['en', 'fr']) for (const width of [390, 1366]) {
   test(`Customer details use paired rows and mobile stacking (${language}, ${width})`, async ({ page }) => {
@@ -4197,6 +4268,7 @@ test('bulk equipment paste warns about missing numbers and typed search still wo
   await page.locator('#branch-select').press('ArrowDown')
   await page.locator('#branch-select').press('Enter')
   await page.locator('#equipment-type').selectOption('test-type')
+  await page.locator('#job-type').selectOption('test-job')
   await page.locator('#opportunity-building').fill('Building 42')
   await selectCustomerMasters(page)
   await next(page)
@@ -4559,6 +4631,7 @@ for (const { language, theme } of modes) {
     await material.getByRole('combobox', { name: language === 'fr' ? 'Numéro de pièce' : 'Part number', exact: true }).fill('NONKONE-123')
     await material.getByRole('spinbutton', { name: language === 'fr' ? 'Quantité' : 'Quantity', exact: true }).fill('2')
     await material.getByRole('spinbutton', { name: language === 'fr' ? 'Coût unitaire' : 'Unit cost', exact: true }).fill('25.50')
+    await material.getByRole('spinbutton', { name: language === 'fr' ? 'Prix de vente unitaire' : 'Unit Sell Price', exact: true }).fill('30')
     const laborGrid = custom.getByRole('region', { name: language === 'fr' ? 'Grille de main-d’œuvre' : 'Labor grid', exact: true })
     const materialGrid = custom.getByRole('region', { name: language === 'fr' ? 'Grille de matériaux' : 'Materials grid', exact: true })
     await expect(custom.getByRole('button', { name: /Expand all|Collapse all|Tout réduire|Tout développer/ })).toHaveCount(0)
@@ -4620,6 +4693,7 @@ for (const { language, theme } of modes) {
     await page.locator('#branch-select').fill('020')
     await page.locator('#branch-select').press('ArrowDown'); await page.locator('#branch-select').press('Enter')
     await page.locator('#equipment-type').selectOption('test-type')
+    await page.locator('#job-type').selectOption('test-job')
     await page.locator('#opportunity-building').fill('New building')
     await page.locator('#estimate-title').fill('New equipment request')
     await selectCustomerMasters(page)
@@ -4955,6 +5029,7 @@ for (const width of [320, 1366]) {
       await page.locator('#branch-select').press('ArrowDown')
       await page.locator('#branch-select').press('Enter')
       await page.locator('#equipment-type').selectOption('test-type')
+      await page.locator('#job-type').selectOption('test-job')
       await page.locator('#opportunity-building').fill('New building')
       await expect(page.locator('#customer-name')).toHaveValue('')
       await expect(page.locator('#customer-email')).toHaveValue('')
@@ -5256,6 +5331,26 @@ for (const width of [320, 1366]) {
     await page.locator('.form-footer > button').click()
     await expect(summary).toBeVisible()
     await expect(summary).toContainText('Résumé des prix et du CMII')
+  })
+}
+
+for (const [language, width] of [['en', 1366], ['fr', 320]]) {
+  test(`pricing overview precedes proposal pricing on the pricing step (${language}, ${width}px)`, async ({ page }) => {
+    await completeDraft(page, { width, height: 768 }, language)
+    await page.locator('.form-footer > button').click()
+    const summary = page.locator('.pricing-summary')
+    const sellPrice = page.locator('#request-re_sellprice')
+    const assertOrder = async () => {
+      const summaryBounds = await summary.boundingBox()
+      const sellBounds = await sellPrice.boundingBox()
+      expect(summaryBounds.y + summaryBounds.height).toBeLessThan(sellBounds.y)
+    }
+    await assertOrder()
+    await summary.getByRole('button', { name: language === 'fr' ? 'Calculer' : 'Calculate', exact: true }).click()
+    await expect(summary.getByRole('button', { name: language === 'fr' ? 'Recalculer' : 'Recalculate', exact: true })).toBeEnabled()
+    await assertOrder()
+    await expect(sellPrice).toHaveValue(/^1500(?:\.00)?$/)
+    await checkLayout(page, { width, height: 768 }, 'pricing overview above proposal')
   })
 }
 

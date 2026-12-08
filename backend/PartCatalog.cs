@@ -460,12 +460,14 @@ namespace RepairEstimator.Drafts
             row["re_materialscope"] = new OptionSetValue(126110000);
             if (line.sellingPrice.HasValue)
             {
-                if ((!hasCatalog && !manualKone) || !Amount(line.sellingPrice, 10, true))
-                    Fail("Selling price requires a catalog or manual KONE part and a positive amount up to 1000000000 with at most ten decimals.");
+                if ((!hasCatalog && !manualKone && type != 126110001) || !Amount(line.sellingPrice, 10, true))
+                    Fail("Selling price requires a classified part and a positive amount up to 1000000000 with at most ten decimals.");
                 row["re_sellingprice"] = line.sellingPrice.Value;
             }
             else
                 row["re_sellingprice"] = sameCatalog ? previous.GetAttributeValue<decimal?>("re_sellingprice") : null;
+            if (!hasCatalog && type == 126110001 && !Amount(line.sellingPrice, 10, true))
+                Fail("A positive selling price is required for manual Non-KONE material.");
             if (hasCatalog && !Amount(row.GetAttributeValue<decimal?>("re_sellingprice") ??
                 row.GetAttributeValue<decimal?>("re_unitpriceprecise"), 10, true))
                 Fail("Complete the missing or invalid selling price in estimate currency before saving.");

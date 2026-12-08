@@ -2,6 +2,59 @@
 
 ## 1. Purpose, evidence and reading guide
 
+### CSTM manual precision and selling prices (2026.15, local source)
+
+Manual Non-KONE `re_estimatematerialline` rows can use the existing optional
+Decimal(10) `re_unitcostprecise` and `re_sellingprice` snapshot columns.
+`re_unitcost` and `re_extendedcost` remain two-decimal Money snapshots;
+pricing and draft reload use the precise cost when present. Manual classified
+materials require a positive entered selling price at Save; catalog rows may
+use a positive saved VK13 default. Historical rows without an override retain
+their cost/margin pricing route when loaded by Pricing. Existing catalog `re_unitpriceprecise` remains VK13,
+separate from the override. Package-priced KONE cannot carry these overrides.
+The Source Total Cost, spacer and Unlisted Part columns in the Excel template
+are UI-only. Unlisted Part selects the existing manual material representation;
+it adds no Dataverse field or persistence mapping.
+Local Excel unit and mocked English/French browser tests passed for the merged
+template; no tenant write or deployment was performed.
+
+Drafts Save rounds in-range entered `unitCost`, `unitCostOverride` and
+`sellingPrice` to ten decimals before validation/persistence. Custom labor
+`hours` rounds to two decimals before storing `re_estimatelaborline.re_hours`
+and calculating `re_totalcost`. All midpoints round away from zero; raw
+out-of-range amounts and positive values rounding to zero fail. Limits remain
+100000 hours, 1000000000 per material amount and whole quantities 1..100000.
+UI import/blur uses the same policy. Legacy unclassified materials and
+package-priced references keep their existing requirements. No existing rows
+are migrated; currency totals and intermediate formula precision are unchanged.
+
+Manual pricing with a precise cost or selling price requires both existing
+decimal columns at precision 10; the Drafts API checks metadata before writing.
+No new columns, permissions, registrations or master-part updates are added.
+Pricing 2026.15 uses the override in suggested pricing and keeps historical
+saved calculations until recalculated. Local synthetic tests are not tenant
+verification; neither assembly nor the frontend has been deployed for this change.
+
+Local evidence: the Drafts harness verified expected rounded hours, precise
+material costs/prices and cost-override Save/Load results, mandatory classified
+manual selling price and invalid-bound rejection. All 172 pricing/integration
+cases passed; 17 targeted mocked browser scenarios covered the frontend wiring.
+No live metadata or business rows were read or changed for this rounding update.
+Existing unclassified rows remain a known compatibility exception; no backfill
+or schema-required-level change is implied by application validation.
+
+### Required estimate Job Type (local source)
+
+The existing lookup `re_repairestimate.re_jobtype` is required by the local
+request UI and Drafts Save/Submit API; no column metadata, table, permission,
+or migration changes. The API rejects missing, malformed, empty-GUID or
+inactive Job Type selections, and stores the existing active `re_jobtype`
+reference. Existing drafts with no lookup remain readable; the user must select
+one before saving, calculating or submitting. Opportunity presets remain
+optional and do not write estimate rows until the request is completed.
+Synthetic pipeline validation passed; no tenant records were modified and the
+frontend and Drafts assembly have not been deployed.
+
 ### Optional request-level tax and freight (pricing 2026.14, local source)
 
 `re_repairestimate.re_usetax` and `re_freight` remain the single persisted
@@ -181,6 +234,14 @@ The historical full-source staging groups 41,996 CKE rows (474 previously verifi
 
 A non-atomic read-only scan of 366,718 tenant Equipment rows classified all 112,085 historical MKO conflict keys against their checkpoint Branch and verified Account identities: 78,658 had a different or absent Account lookup with Branch matching, and 33,427 had both Account and Branch differing. No conflict key was absent. This is a relationship-level classification only: it does not identify which value is authoritative or compare every mapped field, so all conflicts remain unresolved and no record was overwritten. The same scan counted 26,503 Equipment rows with saved source sales organization CKE and zero with CKQ; this includes active and inactive rows, and is not source-row matching or verified import completion. Rows with other or missing organization values are not attributed to either market.
 
+### Compact review-email tables (Dev flow updated, ON)
+
+The renderer now inserts the same saved equipment, package, labor and material values into shared table rows, including a localized four-column empty row when a list is empty. No Dataverse tables, columns, reads, writes, permissions, calculations, trigger or recipients changed. Synthetic generated-flow tests cover populated and empty sections in both languages.
+
+Deployed 2026-12-07 to `Send an Email Estimate` (`dcae3756-54d7-f111-a05d-00224809bc74`, BLA- America CNO Dev), which was already **Started** (statecode 1) before the change and remains Started. Live had drifted from repository source on 2026-12-02, so the generated definition was **not** saved wholesale. Instead, only the eight per-language repeated-row Composes, the four `Rendered_*` empty-row Composes and the `Render_email_language` segment actions were copied into the live clientdata; a script asserted everything else was byte-identical. Before patching, the live email segments were confirmed equivalent to the pre-change local templates (differing only in segment split points). Saved through an ETag-conditional clientdata PATCH; Dataverse readback matched byte-for-byte, owner was unchanged and the Power Automate service reported the new `Rendered_labor` expression and state Started. A private pre-change snapshot is outside the repository. No run was triggered and no test email was sent, so live rendering and Outlook appearance are unverified.
+
+Live-only drift that the source generator does not reproduce (preserved, unresolved): To uses environment variable `re_Repair_Estimator_Send_Email_To`; Cc comes from an added `Get_Salesperson_Data` Dataverse GetItem action; no fixed From mailbox is set; package tax/freight previews use the header rates only for custom packages and 5% / 14% for standard packages; connection references are `re_sharedcommondataserviceforapps_b7419` and `re_sharedoffice365_16ea3`. Regenerating and saving the whole definition from source would overwrite these edits.
+
 ### Review-email design and language rendering (Dev flow saved, OFF)
 
 The existing unmanaged `Send an Email Estimate` workflow was updated in place with the redesigned bilingual review email. Its English/French condition executes only the selected language's repeated-row templates and email segments; it still reads the same saved header and equipment, package, labor and material snapshots. Unselected rendering is avoided, but no actual flow duration was measured. The supplied KONE logo image is not included because its delivery method remains undecided; the templates use a text wordmark.
@@ -306,7 +367,7 @@ validation, permissions and plugin behavior are unchanged. Existing saved
 Unknown values are not rewritten; the UI continues to identify them as saved
 values until replaced by a user selection. Focused frontend choice tests pass.
 This is local source only, not published or tenant-verified.
-### Approved estimate-only catalog Selling Price (local schema/source, not deployed)
+### Approved estimate-only catalog Selling Price (historical; superseded by 2026.15 above)
 
 **Manual KONE extension (local source):** The estimate material line reuses existing `re_parttype`, `re_materialsource` (manual), `re_unitcostprecise`, `re_sellingprice` (positive, up to 1000000000, precision 10), and `re_markuppct` (10). `re_sparepart`, catalog VK13, and catalog diagnostics are unset for manual KONE. No new columns, master writes, or historical recalculations. Coordinated Drafts, Pricing 2026.12 and frontend deployment is required; the catalog snapshot schema and existing selling-price field must already exist.
 
@@ -1247,7 +1308,7 @@ Examples: `re_buildingaddress`, `re_buildingcity`, `re_workcenter`, `re_internal
 
 Existing snapshots are preserved on unrelated edits. A changed rate role/time, changed package/material pricing context, or a new selected master can require fresh validation/snapshot. Snapshot preservation is deliberate historical behavior, not evidence that master changes were ignored incorrectly.
 
-Labor hours: positive, <=100000, two decimals. Material quantity: whole 1..100000. Manual unit-cost validation: positive, <=1000000000, two decimals except server-priced package references. Package-priced references are descriptive; do not count their quantity as another package material charge.
+Labor hours: positive after rounding to two decimals, raw <=100000. Material quantity: whole 1..100000. Classified manual unit costs and selling prices: positive after rounding to ten decimals, raw <=1000000000; legacy unclassified costs retain two-decimal storage. Every classified itemized line requires a positive effective selling price; catalog VK13 may supply the default. Package-priced references are descriptive; do not count their quantity as another package material charge.
 
 Presets persist only a restricted Opportunity payload: branch/market/reference context, selected Account/Contact IDs and Account display labels, plus allowed defaults (supervisor, work-center request, tech count, national account, emergency, budgeted, paper, consultant, competing bids, language). They are not full estimate backups. Using a preset revalidates current references. Calculated results are not part of presets.
 

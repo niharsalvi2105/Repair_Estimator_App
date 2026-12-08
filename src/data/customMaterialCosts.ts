@@ -23,9 +23,14 @@ export function materialEntryError(line: DraftMaterial, language: 'en' | 'fr'): 
     if (!validCatalogUnitAmount(line.sellingPrice ?? (unlisted ? undefined : line.unitPrice)))
       return language === 'fr' ? 'Saisissez un prix de vente positif, jusqu’à 1000000000 et 10 décimales.'
         : 'Enter a positive selling price up to 1000000000 with at most 10 decimal places.'
-  } else if (line.sellingPrice != null)
-    return language === 'fr' ? 'Un prix de vente personnalisé exige une pièce du catalogue.'
-      : 'A manual selling price requires a catalog part or an unlisted KONE part.'
+  } else if ((line.partType === 'non-kone' && line.pricingSource !== 'package' &&
+    !validCatalogUnitAmount(line.sellingPrice)) || (line.sellingPrice != null &&
+    (line.partType !== 'non-kone' || line.pricingSource === 'package' || !validCatalogUnitAmount(line.sellingPrice))))
+    return language === 'fr' ? 'Saisissez un prix de vente positif, jusqu’à 1000000000 et 10 décimales.'
+      : 'Enter a positive selling price up to 1000000000 with at most 10 decimal places.'
+  if (line.partType === 'non-kone' && !line.catalogPartId && !validCatalogUnitAmount(line.unitCost))
+    return language === 'fr' ? 'Saisissez un coût unitaire positif, jusqu’à 1000000000 et 10 décimales.'
+      : 'Enter a positive unit cost up to 1000000000 with at most 10 decimal places.'
   if (!line.part?.trim())
     return language === 'fr' ? 'Le numéro de pièce est obligatoire.' : 'Part number is required.'
   if (!Number.isInteger(line.quantity) || line.quantity < 1 || line.quantity > 100000)

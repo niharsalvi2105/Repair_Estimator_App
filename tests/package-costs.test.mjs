@@ -95,7 +95,7 @@ test('package KONE amounts scale once per equipment, not per descriptive part or
   const labor = [{ id: 'l', packageId: 'a', role: 126110000, time: 126110000, hours: 0.5 }]
   const reference = { id: 'm', packageId: 'a', description: 'Motor', vendor: 'KONE', part: 'KM1',
     quantity: 99, unitCost: 0, partType: 'kone', pricingSource: 'package' }
-  const manual = { ...reference, id: 'n', quantity: 1, unitCost: 10, partType: 'non-kone', pricingSource: 'manual' }
+  const manual = { ...reference, id: 'n', quantity: 1, unitCost: 10, sellingPrice: 20, partType: 'non-kone', pricingSource: 'manual' }
   const materials = [reference, { ...reference, id: 'm2' }, manual]
   assert.equal(customCostsError(['a'], labor, materials, 'en'), undefined)
   const cost = calculatePackageCost(p, 2, rates, 126110000, 5, 10, labor, materials)

@@ -47,7 +47,7 @@ Matrix match: type plus both inputs using trimmed case-insensitive text; duplica
 
 Pricing 2026.14 uses each saved custom labor line rate in stated cost and one request-level tax/freight pair for all eligible package material. Package labor and estimate-level additional labor still use the estimate mechanic rate. Stated cost includes additional material/misc without tax/freight on those two inputs, as shown by the workbook path; true cost taxes/freights those additions. This can therefore still differ from true cost independently of labor.
 
-**29, suggested pricing:** Let `d = 1 - Recommended`. For all custom material lines classified Non-KONE, `NC = R2(sum(Landed))`; `NS = NC/(1-max(MATERIAL_MARGIN_FLOOR, Recommended))`; both are zero when there is no Non-KONE material. Classification uses the explicit part type, then legacy vendor/part heuristics. `MATERIAL_MARGIN_FLOOR` and the divisor must be valid only when `NC > 0`.
+**29, suggested pricing (2026.15):** Let `d = 1 - Recommended`. For all custom material lines classified Non-KONE, `NC = R2(sum(Landed))`. For only the lines without a custom selling override, `NU = R2(sum(Landed))`; the remaining lines have explicit `re_sellingprice`. `NS = NU/(1-max(MATERIAL_MARGIN_FLOOR, Recommended)) + sum(quantity * custom unit selling price * (1+mt+mf))`. The floor is required only when `NU > 0`. VK13 by itself is not a custom override. Classification uses the explicit part type, then legacy vendor/part heuristics.
 
 | Output | Formula |
 |---|---|
@@ -57,7 +57,7 @@ Pricing 2026.14 uses each saved custom labor line rate in stated cost and one re
 | `KS`: itemized KONE (catalog or explicit manual KONE) | `sum(quantity * effective unit selling price * (1 + mt + mf + markupPct/100))` |
 | `KS`: legacy aggregate VK13 | `aggregate spares selling input * (1 + KONE_SPARES_TAX + KONE_SPARES_FREIGHT + KONE_SPARES_MARKUP)` |
 
-The KONE routes are mutually exclusive where they would double-count. A manual Non-KONE line is cost-only, not a catalog Non-KONE selling substitution. No recommendation means no suggested price.
+The KONE routes are mutually exclusive where they would double-count. Manual and catalog Non-KONE custom prices use the same override route; without one they retain the margin formula. No recommendation means no suggested price.
 
 **30–34:** For entered `Sell > 0`, `Actual = Round((Sell - T)/Sell, 4, AwayFromZero)`; `Variance = Actual - Recommended` when both exist. Actual is **not floored at zero**. Incentives select the greatest minimum CMII `<= Actual` and round `Sell * AM_PAYOUT` and `Sell * BD_PAYOUT` independently to whole currency units, away from zero. For `500 <= Sell <= 5000`, each positive configured payout is raised to at least 75; zero-payout rows remain zero. This implements the documented minimum without inventing SPIF rows or rates. Duplicate thresholds fail. No matching payout defaults to zero and normally warns; a negative actual with a zero-threshold/zero-payout row is exempt from that warning. Approval is Regional if `Sell >= APPROVAL_REGIONAL`, else District if `Sell >= APPROVAL_DISTRICT`, else None; requires approval iff not None. Submission requires positive sell, available valid pricing, a margin comment if variance is negative, and a billing plan when `Sell > DOWN_PAYMENT_THRESHOLD` (strictly greater).
 

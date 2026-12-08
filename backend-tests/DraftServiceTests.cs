@@ -13,7 +13,7 @@ static class DraftServiceTests
     static readonly MethodInfo Save = typeof(DraftPlugin).GetMethod("Save", BindingFlags.Static | BindingFlags.NonPublic);
     static readonly MethodInfo Read = typeof(DraftPlugin).GetMethod("Read", BindingFlags.Static | BindingFlags.NonPublic);
     static readonly Guid User = Guid.NewGuid(), Branch = Guid.NewGuid(), Country = Guid.NewGuid(),
-        Currency = Guid.NewGuid(), Province = Guid.NewGuid(), Type = Guid.NewGuid(),
+        Currency = Guid.NewGuid(), Province = Guid.NewGuid(), Type = Guid.NewGuid(), JobType = Guid.NewGuid(),
         MasterEquipment = Guid.NewGuid(), MasterPackage = Guid.NewGuid(), Account = Guid.NewGuid();
 
     static void Assert(bool condition, string message) { if (!condition) throw new Exception(message); }
@@ -191,6 +191,7 @@ static class DraftServiceTests
         });
         service.Add(new Entity("re_stateprovince", Province) { ["re_country"] = new EntityReference("re_country", Country) });
         service.Add(new Entity("re_equipmenttype", Type));
+        service.Add(new Entity("re_jobtype", JobType));
         service.Add(new Entity("re_equipment", MasterEquipment) {
             ["re_branch"] = new EntityReference("re_branch", Branch),
             ["re_equipment"] = "E1", ["re_equipmentname"] = "Master equipment name", ["re_equipmentage"] = 20
@@ -210,7 +211,7 @@ static class DraftServiceTests
         mode = "save", id = Guid.NewGuid().ToString(), title = "Draft", building = "Building",
         customer = "Customer", email = "customer@example.invalid", accountId = Account.ToString(),
         branchId = Branch.ToString(), stateId = Province.ToString(),
-        equipmentTypeId = Type.ToString(), market = 126110000,
+        equipmentTypeId = Type.ToString(), jobTypeId = JobType.ToString(), market = 126110000,
         fields = new List<Field> {
             new Field {key="re_proposallanguage",value="126110000"},
             new Field {key="re_timecategory",value="126110000"},
@@ -540,13 +541,13 @@ static class DraftServiceTests
             "Server must ignore spoofed catalog costs/prices/description and preserve exact snapshots.");
         var stored = service.Rows[Guid.Parse(material.id)];
         Assert(stored.GetAttributeValue<Money>("re_extendedcost").Value == 23.20m, "Round only extended/display amounts.");
-        loaded.materialLines[0].sellingPrice = 60.123456789m;
+        loaded.materialLines[0].sellingPrice = 60.12345678905m;
         Run(service, loaded);
         loaded = Load(service, loaded);
-        Assert(loaded.materialLines[0].sellingPrice == 60.123456789m &&
+        Assert(loaded.materialLines[0].sellingPrice == 60.1234567891m &&
             loaded.materialLines[0].unitPrice == 49.66248m && loaded.materialLines[0].unitCost == 7.73178m,
             "Selling override roundtrips without changing trusted VK13/cost.");
-        foreach (var invalid in new[] { 0m, -1m, 1000000001m, .12345678901m })
+        foreach (var invalid in new[] { 0m, -1m, 1000000000.00000000001m, .00000000001m })
         {
             loaded.materialLines[0].sellingPrice = invalid;
             Reject(() => Run(service, loaded), "Selling price");
@@ -555,13 +556,22 @@ static class DraftServiceTests
         loaded.materialLines[0].sellingPrice = null;
         Run(service, loaded);
         loaded = Load(service, loaded);
-        Assert(loaded.materialLines[0].sellingPrice == 60.123456789m,
+        Assert(loaded.materialLines[0].sellingPrice == 60.1234567891m,
             "Old clients omitting override preserve saved selling price.");
         loaded.materialLines[0].sellingPrice = loaded.materialLines[0].unitPrice;
         Run(service, loaded);
         loaded = Load(service, loaded);
         Assert(loaded.materialLines[0].sellingPrice == loaded.materialLines[0].unitPrice,
             "Entering VK13 explicitly resets effective selling price.");
+        loaded.materialLines[0].unitCostOverride = 8.12345678905m;
+        Run(service, loaded);
+        loaded = Load(service, loaded);
+        Assert(loaded.materialLines[0].unitCost == 8.1234567891m &&
+            loaded.materialLines[0].unitPrice == 49.66248m,
+            "Entered catalog cost rounds to ten decimals without altering VK13.");
+        loaded.materialLines[0].unitCostOverride = 7.73178m;
+        Run(service, loaded);
+        loaded = Load(service, loaded);
         input = loaded; input.materialLines[0].quantity = 1.5m;
         Reject(() => Run(service, input), "whole number");
         input.version = service.Rows[Guid.Parse(input.id)].RowVersion;
@@ -623,20 +633,28 @@ static class DraftServiceTests
         input.materialLines[0].refreshPart = false;
         input.materialLines[0].markupPercent = null;
         input.materialLines[0].unitCost = 25m;
-        input.materialLines[0].sellingPrice = null;
+        input.materialLines[0].sellingPrice = 50m;
         Run(service, input);
         input = Load(service, input);
         input.materialLines[0].part = "MANUAL-1";
         Run(service, input);
         input = Load(service, input);
         service.Rows[configId]["re_isenabled"] = false;
-        input.materialLines[0].unitCost = 30m;
+        input.materialLines[0].unitCost = 30.12345678905m;
         Run(service, input);
-        Assert(Load(service, input).materialLines.Single().unitCost == 30m,
-            "Existing explicit manual non-KONE remains editable without activating the catalog.");
+        Assert(Load(service, input).materialLines.Single().unitCost == 30.1234567891m,
+            "Manual Non-KONE rounds entered cost without activating the catalog.");
         input = Load(service, input);
+        foreach (var invalid in new decimal?[] { null, 0m, .00000000001m })
+        {
+            input.materialLines[0].sellingPrice = invalid;
+            Reject(() => Run(service, input), "price");
+            input = Load(service, input);
+        }
         input.materialLines[0].sellingPrice = 50m;
-        Reject(() => Run(service, input), "Selling price");
+        Run(service, input);
+        Assert(Load(service, input).materialLines.Single().sellingPrice == 50m,
+            "Manual Non-KONE selling prices must roundtrip.");
         Console.WriteLine("Catalog cases passed: missing schema/disabled gate, CAD precision, spoof rejection, snapshots, refresh, classification, markup and legacy VK13 protection.");
     }
 
@@ -931,7 +949,7 @@ static class DraftServiceTests
             new MaterialInput { packageId = MasterPackage.ToString(), description = "Motor", part = "KM1", quantity = 50,
                 pricingSource = "package", partType = "kone", unitCost = 0 },
             new MaterialInput { packageId = MasterPackage.ToString(), description = "Bracket", part = "MANUAL", quantity = 2,
-                pricingSource = "manual", partType = "non-kone", unitCost = 10 }
+                pricingSource = "manual", partType = "non-kone", unitCost = 10, sellingPrice = 20 }
         };
         service.PackagePricingSchema = false;
         Reject(() => Run(service, input), "Package material pricing is not deployed");
@@ -975,6 +993,30 @@ static class DraftServiceTests
         Assert(package.GetAttributeValue<Money>("re_totalmaterial").Value == 1234.90m,
             "Package cost scales by equipment only, not KONE reference count");
         input.version = loaded.version;
+        input.materialLines = loaded.materialLines;
+        var manualLine = input.materialLines.Single(m => m.part == "MANUAL");
+        manualLine.unitCost = 10.12345678905m;
+        manualLine.sellingPrice = 20.12345678905m;
+        Run(service, input);
+        loaded = Load(service, input);
+        manualLine = loaded.materialLines.Single(m => m.part == "MANUAL");
+        Assert(manualLine.unitCost == 10.1234567891m && manualLine.sellingPrice == 20.1234567891m,
+            "Precise manual Non-KONE values must roundtrip.");
+        input.version = loaded.version;
+        input.materialLines = loaded.materialLines;
+        manualLine = input.materialLines.Single(m => m.part == "MANUAL");
+        manualLine.pricingSource = "package";
+        manualLine.partType = "kone";
+        manualLine.unitCost = 0;
+        manualLine.sellingPrice = null;
+        Run(service, input);
+        var converted = service.Rows[Guid.Parse(manualLine.id)];
+        Assert(converted.GetAttributeValue<decimal?>("re_unitcostprecise") == null &&
+            converted.GetAttributeValue<decimal?>("re_sellingprice") == null,
+            "Changing to a package reference must clear manual pricing snapshots.");
+        loaded = Load(service, input);
+        input.materialLines = loaded.materialLines;
+        input.version = loaded.version;
         var savedSource = input.materialLines[0].pricingSource;
         input.materialLines[0].pricingSource = null;
         Reject(() => Run(service, input), "Reload the current app");
@@ -1010,6 +1052,19 @@ static class DraftServiceTests
         input.version = loaded.version;
         input.laborLines = loaded.laborLines; input.materialLines = loaded.materialLines;
         var lineId = input.laborLines[0].id;
+        input.laborLines[0].hours = 15.125m;
+        Run(service, input);
+        loaded = Load(service, input);
+        Assert(loaded.laborLines.Single().hours == 15.13m &&
+            service.Rows[Guid.Parse(lineId)].GetAttributeValue<Money>("re_totalcost").Value == 3026m,
+            "Labor hours round to two decimals before cost calculation and storage.");
+        input = loaded;
+        foreach (var invalid in new[] { .001m, 100000.001m })
+        {
+            input.laborLines[0].hours = invalid;
+            Reject(() => Run(service, input), "Invalid labor");
+            input = Load(service, input);
+        }
         rate["re_hourlycost"] = 999m;
         input.laborLines[0].hours = 3m;
         Run(service, input);

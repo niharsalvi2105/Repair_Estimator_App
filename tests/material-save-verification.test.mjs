@@ -8,6 +8,13 @@ const line = (id, sellingPrice = 55.25, extra = {}) => ({
 })
 const missing = missingMaterialSellingPrices
 
+test('manual Non-KONE precise costs must survive a save even without a selling price', () => {
+  const sent = line('client', null, { catalogPartId: undefined, partType: 'non-kone', markupPercent: undefined,
+    unitCost: 166.6666666667 })
+  assert.equal(missing([sent], [{ ...sent, id: 'server' }], []), false)
+  assert.equal(missing([sent], [{ ...sent, id: 'server', unitCost: 166.67 }], []), true)
+})
+
 test('a submitted catalog cost override must be returned as the effective unit cost', () => {
   const sent = line('client', null, { unitCostOverride: 15.123456789 })
   assert.equal(missing([sent], [line('server', null, { unitCost: 15.123456789 })], []), false)

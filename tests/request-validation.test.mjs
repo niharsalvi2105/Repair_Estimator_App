@@ -1,6 +1,15 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { konePricingConflict, phoneNumberError, pricingUnavailableMessage, statedRateError, submissionErrorMessage, whitespaceOnlyError } from '../src/data/requestValidation.ts'
+import { customCostsError, konePricingConflict, phoneNumberError, pricingUnavailableMessage, statedRateError, submissionErrorMessage, whitespaceOnlyError } from '../src/data/requestValidation.ts'
+
+test('labor validation accepts roundable hours but rejects zero after rounding and raw out-of-range values', () => {
+  const line = { id: 'labor', packageId: 'custom', role: 126110000, time: 126110000 }
+  for (const language of ['en', 'fr']) {
+    assert.equal(customCostsError(['custom'], [{ ...line, hours: 15.125 }], [], language), undefined)
+    for (const hours of [0.001, -1, 100000.001, Infinity])
+      assert.equal(typeof customCostsError(['custom'], [{ ...line, hours }], [], language), 'string')
+  }
+})
 
 test('whitespace-only required text has a localized error while empty and meaningful text do not', () => {
   for (const value of [' ', '\t', '\n', ' \t\r\n\u00a0']) {

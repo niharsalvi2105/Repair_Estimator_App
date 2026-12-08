@@ -174,6 +174,7 @@ namespace RepairEstimator.Plugins.Pricing
         public bool? IsKone { get; set; }
         public decimal? UnitSellingPrice { get; set; }
         public bool UsesCatalogSellingPrice { get; set; }
+        public bool HasSellingPriceOverride { get; set; }
         public decimal? MarkupPercent { get; set; }
     }
 

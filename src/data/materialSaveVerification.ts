@@ -9,6 +9,7 @@ function signature(line: DraftMaterial): string {
 }
 
 function retainsCompletion(sent: DraftMaterial, saved: DraftMaterial): boolean {
+  if (sent.partType === 'non-kone' && !sent.catalogPartId && sent.unitCost !== saved.unitCost) return false
   if (sent.pricingSource === 'manual' && sent.partType === 'kone' &&
     (saved.pricingSource !== 'manual' || saved.partType !== 'kone' || sent.unitCost !== saved.unitCost ||
       sent.part.trim() !== saved.part.trim() || sent.description.trim() !== saved.description.trim())) return false
@@ -35,7 +36,8 @@ export function missingMaterialSellingPrices(
     const saved = byId.get(line.id.toLowerCase())
     if (saved) {
       if (!retainsCompletion(line, saved) || (line.sellingPrice != null && saved.sellingPrice !== line.sellingPrice)) return true
-    } else if (line.unitCostOverride != null || line.sellingPrice != null || line.catalogDetails != null) {
+    } else if (line.unitCostOverride != null || line.sellingPrice != null || line.catalogDetails != null ||
+      (line.partType === 'non-kone' && !line.catalogPartId)) {
       if (savedIds.has(line.id.toLowerCase())) return true
       unmatchedNew.push(line)
     }

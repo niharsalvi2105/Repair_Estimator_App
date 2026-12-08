@@ -258,7 +258,9 @@ namespace RepairEstimator.Plugins.Data
                 if (mode.HasValue && (hasCatalog || hasCatalogDetails || catalogPrice.HasValue ||
                     (unlistedKone
                         ? markup != 10m || !ValidMaterialAmount(preciseCost) || !ValidMaterialAmount(overridePrice)
-                        : partType.HasValue || markup.HasValue || overridePrice.HasValue || preciseCost.HasValue)))
+                        : partType.HasValue || markup.HasValue || (packageReference && (overridePrice.HasValue || preciseCost.HasValue)) ||
+                          (!packageReference && ((overridePrice.HasValue && !ValidMaterialAmount(overridePrice)) ||
+                            (preciseCost.HasValue && !ValidMaterialAmount(preciseCost)))))))
                     throw new PricingException("RE-114", "MATERIAL_SNAPSHOT_INVALID");
                 if (packageReference)
                 {
@@ -279,7 +281,8 @@ namespace RepairEstimator.Plugins.Data
                 if (hasCatalogDetails && (!pricedCatalog || !(preciseCost > 0) || (partType == 126110000 && markup != 10m)))
                     throw new PricingException("RE-114", "MATERIAL_SNAPSHOT_INVALID");
                 if (overridePrice.HasValue &&
-                    ((!hasCatalog && !unlistedKone && !legacyManualKone) || !ValidMaterialAmount(overridePrice)))
+                    ((!hasCatalog && !unlistedKone && !legacyManualKone && !(!packageReference &&
+                        (mode == 126110000 || (!mode.HasValue && partType == 126110001)))) || !ValidMaterialAmount(overridePrice)))
                     throw new PricingException("RE-114", "MATERIAL_SNAPSHOT_INVALID");
                 loaded.Input.MaterialLines.Add(new MaterialLineInput {
                     IsPackageReference = packageReference,
@@ -292,6 +295,7 @@ namespace RepairEstimator.Plugins.Data
                     IsKone = mode.HasValue ? (bool?)(packageReference || unlistedKone) : partType.HasValue ? (bool?)(partType == 126110000) : null,
                     UnitSellingPrice = overridePrice ?? catalogPrice,
                     UsesCatalogSellingPrice = pricedCatalog,
+                    HasSellingPriceOverride = overridePrice.HasValue,
                     MarkupPercent = markup
                 });
             }

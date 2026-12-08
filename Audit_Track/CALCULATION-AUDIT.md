@@ -8,7 +8,7 @@ QA, or an external reviewer. It covers every monetary, margin, quantity, pricing
 classification, billing, display, dashboard, and export calculation that can
 affect an estimate.
 
-The authoritative pricing implementation is `PricingEngine` version **2026.14**.
+The authoritative pricing implementation is `PricingEngine` version **2026.15**.
 This document describes source code and local tests; it does **not** prove that the
 matching frontend or assemblies are deployed, that a tenant configuration contains
 the expected rows, or that results match an unavailable original PST/XLSM.
@@ -29,7 +29,7 @@ Do not combine values from different layers as though they are interchangeable.
 
 | Layer | Files | Authority and recomputation rule |
 |---|---|---|
-| Server pricing | `backend-pricing/Pricing/PricingEngine.cs` | Authoritative pricing for `re_calculationversion = 2026.14` |
+| Server pricing | `backend-pricing/Pricing/PricingEngine.cs` | Authoritative pricing for `re_calculationversion = 2026.15` |
 | Loader/reference data | `backend-pricing/Data/EstimateInputLoader.cs`, `ReferenceData.cs` | Resolves exact inputs and effective configuration |
 | Persistence | `backend-pricing/Plugins/CalculationWriter.cs` | Writes server results and aliases to the estimate |
 | Draft snapshots | `backend/DraftPlugin.cs`, `PartCatalog.cs`, `PackageMaterialPricing.cs` | Creates child snapshots used as pricing inputs |
@@ -392,14 +392,15 @@ For a custom-path estimate, let:
 
 ```text
 NC = R2(sum(Landedm for every material classified Non-KONE))
+NU = R2(sum(Landedm for Non-KONE lines without a custom selling override))
 
-NS = 0 when NC = 0
-NS = NC / (1 - max(MATERIAL_MARGIN_FLOOR, Rec)) when NC > 0
+NS = (NU / (1 - max(MATERIAL_MARGIN_FLOOR, Rec)) when NU > 0, else 0)
+     + sum(quantity * custom unit selling price * (1 + applicable tax + freight))
 ```
 
-The 2026.14 engine includes manual and catalog Non-KONE lines in this explicit
-classification calculation. Their persisted catalog selling-price field does not
-replace the calculation for suggested price.
+The 2026.15 engine applies the custom-price contribution to manual and catalog
+Non-KONE lines with an explicit override. A catalog VK13 without an override
+continues to use the margin formula.
 
 ### Base suggested price
 
@@ -526,9 +527,9 @@ EffectiveUnitSellingPrice = re_sellingprice ?? re_unitpriceprecise
 | Route | Cost | Selling contribution |
 |---|---|---|
 | Catalog KONE | Precise effective cost | Effective VK13/override with 10% markup |
-| Catalog Non-KONE | Precise effective cost | Persisted diagnostic only for this pricing engine's recommended margin path |
+| Catalog Non-KONE | Precise effective cost | Custom override if entered, otherwise the Non-KONE margin formula; VK13 remains diagnostic |
 | Unlisted/manual KONE | Positive entered cost | Positive entered selling price with 10% markup |
-| Manual Non-KONE | Positive entered two-decimal cost | None; Non-KONE margin formula only |
+| Manual Non-KONE | Positive entered cost rounded to ten decimals | Positive custom price required on Save; historical stored rows without one retain the Non-KONE margin formula |
 | Package-priced KONE | Package `materialBeforeMarkup` as true cost | Final package `materialCostPerUnit` |
 | Legacy aggregate VK13 | Not an itemized child cost | Header aggregate with configured KONE tax/freight/markup |
 
@@ -961,7 +962,7 @@ Suggested Price = Total True Cost / (1 - Recommended CMII)
 At `$10,000` true cost and `45%` recommendation, Suggested Price is
 `$18,181.82`.
 
-#### Non-KONE material
+#### Non-KONE material without a custom selling-price override
 
 ```text
 Non-KONE Selling =

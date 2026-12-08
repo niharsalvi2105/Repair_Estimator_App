@@ -56,19 +56,28 @@ export function CustomCostExcelUpload(props: Props) {
           if (!resolved.has(row.part)) {
             let result = await getPartCatalog(market, row.part)
             let matches = result.parts.filter(part => part.number === row.part)
-            while (result.available && result.more && !matches.length) {
+            let page = 1
+            while (result.available && result.more && matches.length < 2) {
+              if (!result.nextPage || result.nextPage <= page)
+                throw new Error(fr ? 'Pagination du catalogue invalide.' : 'Invalid catalog pagination.')
+              page = result.nextPage
               result = await getPartCatalog(market, row.part, result.nextPage ?? undefined, result.nextCursor ?? undefined)
               matches = [...matches, ...result.parts.filter(part => part.number === row.part)]
             }
-            if (!result.available || matches.length !== 1)
+            if (!result.available || matches.length > 1)
               throw new Error(fr ? `Pièce KONE introuvable ou ambiguë dans le catalogue : ${row.part}.`
                 : `KONE part is unavailable or ambiguous in the approved catalog: ${row.part}.`)
+            if (matches.length === 0) {
+              Object.assign(row, { pricingSource: 'manual', markupPercent: 10 })
+              continue
+            }
             const part = matches[0]
             resolved.set(row.part, { catalogPartId: part.id, catalogDetails: part.details, unitCost: part.unitCost ?? 0,
               unitPrice: part.unitPrice, markupPercent: 10, uom: part.uom,
               description: part.description, partType: 'kone', refreshPart: true })
           }
-          const catalog = resolved.get(row.part)!
+          const catalog = resolved.get(row.part)
+          if (!catalog) continue
           if (row.unitCost > 0 && !catalog.catalogDetails)
             throw new Error(fr ? `Impossible d’importer le coût unitaire de la pièce KONE ${row.part} : les détails du catalogue ne sont pas disponibles.`
               : `Cannot import the unit cost for KONE part ${row.part}: catalog details are unavailable.`)
@@ -125,10 +134,10 @@ export function CustomCostExcelUpload(props: Props) {
     <details className="equipment-excel-help">
       <summary>{fr ? 'Format et règles du fichier' : 'File format and import rules'}</summary>
       <p>{labor
-        ? fr ? 'Numéro d’équipement et six colonnes : Mechanic ST/DT, Helper ST/DT, Adjuster ST/DT. Les heures vides ou nulles sont ignorées; taux et totaux calculés par le serveur.'
-          : 'Equipment Number plus six hours columns: Mechanic ST/DT, Helper ST/DT, Adjuster ST/DT. Blank/zero hours are skipped; rates and totals are server-calculated.'
-        : fr ? 'Pour KONE, laissez Unit Cost et Unit Sell Price vides pour utiliser le catalogue, ou entrez des montants positifs dans la devise du devis. Pour Non-KONE, entrez Unit Cost et laissez Unit Sell Price vide. Les anciens modèles sont toujours acceptés. Unlisted Part (facultatif) : entrez Yes pour une pièce absente du catalogue ; une pièce KONE non répertoriée exige Material Description, Unit Cost et Unit Sell Price. MD04 Unit Cost et VK13 Unit Price sont des valeurs de catalogue en lecture seule : ne les ajoutez pas comme colonnes.'
-          : 'For KONE, leave Unit Cost and Unit Sell Price blank to use catalog defaults, or enter positive amounts in the estimate currency. For Non-KONE, enter Unit Cost and leave Unit Sell Price blank. Older templates are still accepted. Unlisted Part (optional): enter Yes for a part that is not in the catalog; an unlisted KONE part requires Material Description, Unit Cost and Unit Sell Price. MD04 Unit Cost and VK13 Unit Price are read-only catalog values: do not add them as columns.'}</p>
+        ? fr ? 'Numéro d’équipement et six colonnes : Mechanic ST/DT, Helper ST/DT, Adjuster ST/DT. Les heures sont arrondies à deux décimales. Les heures vides ou nulles sont ignorées; taux et totaux calculés par le serveur.'
+          : 'Equipment Number plus six hours columns: Mechanic ST/DT, Helper ST/DT, Adjuster ST/DT. Hours are rounded to two decimals. Blank/zero hours are skipped; rates and totals are server-calculated.'
+        : fr ? 'Copiez les colonnes de la source dans le modèle : les espaces après la description restent vides et Source Total Cost est ignoré. Unit Sell Price positif est obligatoire avant la sauvegarde; VK13 du catalogue peut fournir la valeur par défaut. Les coûts et prix sont arrondis à dix décimales. Pour une pièce KONE non répertoriée, entrez Yes dans Unlisted Part et fournissez une description, Unit Cost et Unit Sell Price. Les anciens modèles restent acceptés.'
+          : 'Copy the source columns into the template: the description spacers stay blank and Source Total Cost is ignored. A positive Unit Sell Price is required before saving; catalog VK13 may supply the default. Unit costs and selling prices are rounded to ten decimals. For an unlisted KONE part, enter Yes in Unlisted Part and provide a description, Unit Cost and Unit Sell Price. Older templates are still accepted.'}</p>
       <p>{fr ? 'Utilisez uniquement les équipements affectés à ce forfait. Conservez les zéros initiaux au format texte. Aucune formule ni aucun total importé.'
         : 'Use only equipment assigned to this package. Keep leading zeros using text format. No formulas or imported totals.'}</p>
     </details>

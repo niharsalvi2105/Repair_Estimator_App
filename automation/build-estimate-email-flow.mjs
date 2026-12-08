@@ -215,8 +215,8 @@ export function buildEstimateEmailFlow({ metadata, connectionReferences }) {
   header.EstimatorEmail = text(person('internalemailaddress'))
   for (const [token, column] of Object.entries({
     TotalSellingPrice: 're_sellprice', TotalTrueCost: 're_totaltruecost', SuggestedSellingPrice: 're_suggestedprice',
-    SuggestedPriceWithKoneMaterial: 're_suggestedpricewithkonematerial', AmIncentive: 're_amincentive',
-    BdIncentive: 're_bdincentive', PackageCostTotal: 're_packageestimatedcost', CustomLaborCost: 're_customlaborcost',
+    SuggestedPriceWithKoneMaterial: 're_suggestedpricewithkonematerial',
+    PackageCostTotal: 're_packageestimatedcost', CustomLaborCost: 're_customlaborcost',
     CustomMaterialCost: 're_custommaterialcost', TotalAdditionalCost: 're_totaladditionalcost',
     UseTaxAmount: 're_usetaxamount', FreightAmount: 're_freightamount', AdditionalMaterial: 're_additionalmaterial',
     AdditionalMiscellaneous: 're_additionalmiscellaneous', SubcontractorCost: 're_subcontractorcost',
@@ -371,7 +371,7 @@ export function buildEstimateEmailFlow({ metadata, connectionReferences }) {
       actions: nested, runAfter: after(previous), runtimeConfiguration: { concurrency: { repetitions: 1 } } }
     previous = `For_each_${type}`
     compose(actions, `Rendered_${type}`, `@${choose(call('empty', `variables('${type}_html')`),
-      call('concat', "'<p>'", htmlText(local('No rows', 'Aucune ligne')), "'</p>'"), `variables('${type}_html')`)}`, previous)
+      call('concat', `'<tr><td colspan="4">'`, htmlText(local('No rows', 'Aucune ligne')), "'</td></tr>'"), `variables('${type}_html')`)}`, previous)
     previous = `Rendered_${type}`
   }
   const languageBranches = {}
