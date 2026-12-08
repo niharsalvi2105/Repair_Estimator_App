@@ -268,6 +268,7 @@ export default function EstimatorWorkspace({
         ? language === 'fr' ? 'Saisissez un courriel valide.' : 'Enter a valid email address.' : mandatory) },
     { id: 'customer-phone', step: 1, valid: !phoneError, navigation: true, message: phoneError },
     { id: 'equipment-type', step: 1, valid: !!equipmentTypeId, navigation: true },
+    { id: 'job-type', step: 1, valid: !!jobTypeId, navigation: true },
     { id: 'draft-province', step: 1, valid: !!stateId },
     { id: 'draft-currency', step: 1, valid: !!selectedBranch?._re_currency_value && !!draftReferences },
     { id: 'request-re_proposallanguage', step: 1, valid: !!requestInputs.re_proposallanguage },
@@ -662,9 +663,9 @@ export default function EstimatorWorkspace({
                       { id: 'job-type', label: t.jobType, value: jobTypeId, update: setJobTypeId, options: references.jobTypes },
                     ].map((field) => (
                       <div className="field-label" key={field.id}>
-                        <label htmlFor={field.id}>{field.label}{field.id === 'equipment-type' && <span className="required">*</span>}</label>
+                        <label htmlFor={field.id}>{field.label}<span className="required">*</span></label>
                         <FieldError id={field.id} message={errors[field.id]} />
-                        <select id={field.id} className="text-input" aria-invalid={!!errors[field.id]} aria-describedby={errors[field.id] ? `${field.id}-error` : undefined} aria-required={field.id === 'equipment-type'} value={field.value} onChange={(event) => field.update(event.target.value)}>
+                        <select id={field.id} className="text-input" aria-invalid={!!errors[field.id]} aria-describedby={errors[field.id] ? `${field.id}-error` : undefined} aria-required="true" value={field.value} onChange={(event) => field.update(event.target.value)}>
                           <option value="">{t.chooseReference}</option>
                           {field.options.map((option) => <option key={option.id} value={option.id}>
                             {language === 'fr' ? option.fr || option.en : option.en}
@@ -961,6 +962,10 @@ export default function EstimatorWorkspace({
         <div className="form-layout single-column">
           <div className="form-main">
             {packageCostSummary}
+            {step === 4 && <PricingSummary id={draftId} version={draftVersion} dirty={draftDirty}
+              language={language} currencies={draftReferences?.currencies ?? []} submitted={submitted}
+              calculate={saveDraft} calculating={draftBusy} calculationError={draftError} loadPricing={loadPricing}
+              canCalculate={canWork && draftComplete} />}
             {!(step === 3 && activeCustom && hasCustom) && <section className="form-card">
               <div className="section-heading">
                 <span className="section-icon">{step === 3 ? '03' : '04'}</span>
@@ -1014,10 +1019,6 @@ export default function EstimatorWorkspace({
             {step === 4 && (laborLines.length > 0 || materialLines.length > 0) &&
               <p>{language === 'fr' ? 'Lignes personnalisées' : 'Custom lines'}: {laborLines.length} / {materialLines.length}</p>}
             {step === 4 && localPreview}
-            {step === 4 && <PricingSummary id={draftId} version={draftVersion} dirty={draftDirty}
-              language={language} currencies={draftReferences?.currencies ?? []} submitted={submitted}
-              calculate={saveDraft} calculating={draftBusy} calculationError={draftError} loadPricing={loadPricing}
-              canCalculate={canWork && draftComplete} />}
           </div>
         </div>
       )}

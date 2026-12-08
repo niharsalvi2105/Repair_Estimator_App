@@ -10,7 +10,7 @@ const material = { id: 'm', packageId: 'custom', part: '0001', description: 'Mot
 
 test('material total uses exact unit cost times quantity, never selling price or equipment count', () => {
   const manual = { ...material, id: 'n', partType: 'non-kone', catalogPartId: undefined, markupPercent: undefined,
-    unitPrice: undefined, quantity: 3, unitCost: 10 }
+    unitPrice: undefined, sellingPrice: 20, quantity: 3, unitCost: 10 }
   assert.equal(calculateCustomMaterialTotal([material, manual]), 45.46356)
   assert.equal(calculateCustomMaterialTotal([{ ...material, unitPrice: 900 }]), 15.46356)
   assert.equal(calculateCustomMaterialTotal([]), 0)
@@ -25,11 +25,16 @@ test('material total uses exact unit cost times quantity, never selling price or
 test('unlisted Non-KONE part numbers remain valid manual material input', () => {
   const manual = { ...material, id: 'manual', part: 'unlisted-77', partType: 'non-kone',
     catalogPartId: undefined, catalogDetails: undefined, markupPercent: undefined,
-    unitPrice: undefined, unitCost: 10, pricingSource: 'manual' }
+    unitPrice: undefined, unitCost: 10, sellingPrice: 20, pricingSource: 'manual' }
   assert.equal(materialEntryError(manual, 'en'), undefined)
   assert.equal(customCostsError(['custom'], [], [manual], 'en'), undefined)
+  for (const language of ['en', 'fr']) {
+    for (const sellingPrice of [undefined, null, 0, -1])
+      assert.equal(typeof materialEntryError({ ...manual, sellingPrice }, language), 'string')
+    assert.equal(materialEntryError({ ...material, partType: 'non-kone', markupPercent: undefined }, language), undefined)
+  }
   assert.match(customCostsError(['custom'], [], [{ ...manual, description: '', unitCost: 0 }], 'en') ?? '',
-    /Each material line needs a description, positive quantity and positive unit cost/)
+    /positive unit cost/)
 })
 
 test('catalog selling override is bounded and does not change cost totals', () => {
@@ -41,6 +46,8 @@ test('catalog selling override is bounded and does not change cost totals', () =
     for (const sellingPrice of [0, -1, NaN, Infinity, 1000000001, 0.12345678901])
       assert.ok(materialEntryError({ ...material, sellingPrice }, language))
     assert.ok(materialEntryError({ ...material, sellingPrice: 10, catalogPartId: undefined }, language))
+    assert.equal(materialEntryError({ ...material, partType: 'non-kone', catalogPartId: undefined,
+      unitPrice: undefined, markupPercent: undefined, sellingPrice: 10 }, language), undefined)
     assert.equal(materialEntryError({ ...material, sellingPrice: 10, unitPrice: 0 }, language), undefined)
   }
 })

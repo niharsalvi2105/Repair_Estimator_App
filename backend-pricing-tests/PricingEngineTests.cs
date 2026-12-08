@@ -257,6 +257,12 @@ namespace RepairEstimator.Tests
             var changed = PricingEngine.Calculate(input);
             Assert.Equal(original.TotalTrueCost, changed.TotalTrueCost);
             Assert.Equal(expected, changed.SuggestedPrice);
+            part.HasSellingPriceOverride = true;
+            var explicitPrice = PricingEngine.Calculate(input);
+            Assert.Equal(Math.Round((explicitPrice.TotalTrueCost - nonKoneCost) /
+                (1m - explicitPrice.RecommendedCmii.Value) + 2m * 40m * factor,
+                2, MidpointRounding.AwayFromZero), explicitPrice.SuggestedPrice);
+            part.HasSellingPriceOverride = false;
             input.MaterialLines.Add(new MaterialLineInput { IsKone = true, Quantity = 3,
                 UnitCost = 5, UnitSellingPrice = 50, MarkupPercent = 10 });
             var mixed = PricingEngine.Calculate(input);
@@ -269,6 +275,32 @@ namespace RepairEstimator.Tests
                 part.UnitSellingPrice = invalid;
                 Assert.Throws<PricingException>(() => PricingEngine.Calculate(input));
             }
+        }
+
+        [Fact]
+        public void Mixed_non_kone_overrides_and_fallback_prices_respect_line_tax_and_freight()
+        {
+            var input = Baseline();
+            input.IsCustomPath = true;
+            input.MaterialLines.Add(new MaterialLineInput { IsKone = false, Quantity = 2,
+                UnitCost = 10, UnitSellingPrice = 30, HasSellingPriceOverride = true,
+                TaxApplicable = true, FreightApplicable = true });
+            input.MaterialLines.Add(new MaterialLineInput { IsKone = false, Quantity = 3,
+                UnitCost = 5, TaxApplicable = true });
+            input.MaterialLines.Add(new MaterialLineInput { IsKone = true, Quantity = 1,
+                UnitCost = 8, UnitSellingPrice = 20, MarkupPercent = 10 });
+            var result = PricingEngine.Calculate(input);
+            var pricedCost = 20m * (1m + input.UseTaxPct + input.FreightPct);
+            var fallbackCost = 15m * (1m + input.UseTaxPct);
+            var nonKoneCost = Math.Round(pricedCost + fallbackCost, 2, MidpointRounding.AwayFromZero);
+            var nonKoneSell = 60m * (1m + input.UseTaxPct + input.FreightPct) +
+                Math.Round(fallbackCost, 2, MidpointRounding.AwayFromZero) /
+                (1m - Math.Max(input.Parameters.Get(ParamCode.MaterialMarginFloor), result.RecommendedCmii.Value));
+            Assert.Equal(Math.Round((result.TotalTrueCost - nonKoneCost) /
+                (1m - result.RecommendedCmii.Value) + nonKoneSell, 2, MidpointRounding.AwayFromZero), result.SuggestedPrice);
+            Assert.Equal(Math.Round((result.TotalTrueCost - result.KoneMaterialCost - nonKoneCost) /
+                (1m - result.RecommendedCmii.Value) + nonKoneSell + 22m, 2, MidpointRounding.AwayFromZero),
+                result.SuggestedPriceWithKoneMaterial);
         }
 
         [Fact]

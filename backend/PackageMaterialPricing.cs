@@ -13,7 +13,7 @@ namespace RepairEstimator.Drafts
         internal const string Cost = "re_materialbeforemarkup";
         internal const int Manual = 126110000, Package = 126110001;
 
-        internal static void RequireSchema(IOrganizationService service)
+        internal static void RequireSchema(IOrganizationService service, bool preciseManual)
         {
             foreach (var table in new[] { "re_estimatepackage", "re_estimatematerialline" })
             {
@@ -27,6 +27,9 @@ namespace RepairEstimator.Drafts
                     : attributes.Any(a => a.LogicalName == Mode && a is PicklistAttributeMetadata choice &&
                         choice.OptionSet?.Options != null &&
                         new[] { Manual, Package }.All(v => choice.OptionSet.Options.Any(o => o.Value == v)));
+                if (table == "re_estimatematerialline" && preciseManual)
+                    valid = valid && new[] { "re_unitcostprecise", "re_sellingprice" }.All(name =>
+                        attributes.Any(a => a.LogicalName == name && a is DecimalAttributeMetadata d && d.Precision >= 10));
                 if (!valid) throw new InvalidPluginExecutionException(
                     "Package material pricing is not deployed. Publish the package material snapshot columns and update both backend assemblies.");
             }
@@ -50,7 +53,7 @@ namespace RepairEstimator.Drafts
             if ((!unlistedKone && line.partType != (package ? "kone" : "non-kone")) ||
                 !string.IsNullOrEmpty(line.catalogPartId) || line.catalogDetails != null ||
                 line.unitPrice.HasValue || line.refreshPart || (package && line.unitCost != 0) ||
-                (!unlistedKone && (line.markupPercent.HasValue || line.sellingPrice.HasValue)))
+                (!unlistedKone && (line.markupPercent.HasValue || (package && line.sellingPrice.HasValue))))
                 throw new InvalidPluginExecutionException("Package/manual material must not contain catalog prices or extra markup.");
             if (!package && previous != null && PartCatalog.IsManualKone(previous))
                 foreach (var column in PartCatalog.SnapshotColumns) row[column] = null;
@@ -58,6 +61,11 @@ namespace RepairEstimator.Drafts
                 (!unlistedKone || Source(previous) != "manual"))
                 throw new InvalidPluginExecutionException("Remove the catalog material line before replacing it with package/manual pricing.");
             row[Mode] = new OptionSetValue(package ? Package : Manual);
+            if (package && previous != null)
+            {
+                if (previous.Contains("re_unitcostprecise")) row["re_unitcostprecise"] = null;
+                if (previous.Contains("re_sellingprice")) row["re_sellingprice"] = null;
+            }
             if (unlistedKone)
             {
                 if (!PartCatalog.Amount(line.unitCost, 10, true) || !PartCatalog.Amount(line.sellingPrice, 10, true))
@@ -69,6 +77,15 @@ namespace RepairEstimator.Drafts
                 row["re_unitcostprecise"] = line.unitCost;
                 row["re_sellingprice"] = line.sellingPrice.Value;
                 row["re_markuppct"] = 10m;
+            }
+            else if (!package)
+            {
+                if (!PartCatalog.Amount(line.unitCost, 10, true) || !PartCatalog.Amount(line.sellingPrice, 10, true))
+                    throw new InvalidPluginExecutionException("Manual material cost and selling price are required and must be positive, up to 1000000000 with at most ten decimals.");
+                if (decimal.Round(line.unitCost, 2) != line.unitCost || previous?.Contains("re_unitcostprecise") == true)
+                    row["re_unitcostprecise"] = line.unitCost;
+                if (line.sellingPrice.HasValue || previous?.Contains("re_sellingprice") == true)
+                    row["re_sellingprice"] = line.sellingPrice;
             }
             return package ? 0m : line.unitCost;
         }

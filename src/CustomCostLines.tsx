@@ -10,6 +10,7 @@ import type { RequestInputs } from './RequestFields'
 import { CustomCostExcelUpload } from './CustomCostExcelUpload'
 import { MAX_DRAFT_CHILD_OPERATIONS } from './data/draftContract'
 import { FieldError } from './FieldError'
+import { roundDecimal } from './data/decimalRounding'
 
 type Props = {
   language: 'en' | 'fr'
@@ -162,7 +163,7 @@ export function CustomCostLines({ language, labor, materials, setLabor, setMater
           <tbody>{visibleMaterials.map((line, index) => {
             const packagePriced = line.pricingSource === 'package'
             const unlistedKone = isUnlistedKone(line)
-            const preciseCost = !!line.catalogPartId || unlistedKone
+            const preciseCost = !!line.catalogPartId || unlistedKone || line.partType === 'non-kone'
             const catalog = !packagePriced && line.partType != null
             const descriptionError = showValidationErrors && !line.description.trim()
             const partError = showValidationErrors && !line.part.trim()
@@ -174,8 +175,10 @@ export function CustomCostLines({ language, labor, materials, setLabor, setMater
             const sellPrice = line.sellingPrice ?? catalogPrice
             const unitCostErrorId = `material-unit-cost-${line.id}`
             const sellPriceErrorId = `material-sell-price-${line.id}`
+            const sellPriceRequired = !!line.catalogPartId || unlistedKone || line.partType === 'non-kone'
             const sellPriceError = (showValidationErrors || editedMaterialAmounts.has(sellPriceErrorId)) &&
-              preciseCost && !validCatalogUnitAmount(sellPrice)
+              (sellPriceRequired ? !validCatalogUnitAmount(sellPrice)
+                : line.sellingPrice != null && !validCatalogUnitAmount(line.sellingPrice))
             const unitCostError = (showValidationErrors || editedMaterialAmounts.has(unitCostErrorId)) && requiresCost &&
               (preciseCost ? !validCatalogUnitAmount(line.unitCost)
                 : !Number.isFinite(line.unitCost) || line.unitCost <= 0 || line.unitCost > 1000000000)
@@ -256,6 +259,11 @@ export function CustomCostLines({ language, labor, materials, setLabor, setMater
                   value={line.unitCost || ''} disabled={locked} aria-invalid={!!unitCostError}
                   aria-describedby={unitCostError ? `${unitCostErrorId}-error` : undefined}
                   readOnly={line.catalogPartId ? !line.catalogDetails : line.partType === 'kone' && !unlistedKone}
+                  onBlur={event => {
+                    const value = Number(event.target.value)
+                    if (value > 0 && value <= 1000000000)
+                      updateAmount(unitCostErrorId, { unitCost: roundDecimal(event.target.value, 10) })
+                  }}
                   onChange={event => updateAmount(unitCostErrorId, { unitCost: Number(event.target.value) })} />}
                 {!packagePriced && <FieldError id={unitCostErrorId} message={unitCostError ? unitCostErrorMessage : undefined} />}
                 {!locked && line.catalogPartId && !line.catalogDetails && <p className="field-help">{fr
@@ -265,18 +273,26 @@ export function CustomCostLines({ language, labor, materials, setLabor, setMater
                   {partSelect('details')}
                 </div>}
               </td>
-              <td>{preciseCost
+              <td>{!packagePriced && (preciseCost || line.partType === 'non-kone')
                 ? <><input className="text-input" type="number" aria-label={sellPriceLabel}
-                  required min={0.0000000001} max={1000000000} step="any" disabled={locked}
+                  required={sellPriceRequired} min={0.0000000001} max={1000000000} step="any" disabled={locked}
                   aria-invalid={sellPriceError} aria-describedby={[
                     sellPriceError && `${sellPriceErrorId}-error`, unlistedKone && `${sellPriceErrorId}-help`,
                   ].filter(Boolean).join(' ') || undefined}
-                  value={line.sellingPrice === undefined
-                    ? (validCatalogUnitAmount(catalogPrice) ? catalogPrice : '')
-                    : line.sellingPrice || ''}
-                  onChange={event => updateAmount(sellPriceErrorId, { sellingPrice: Number(event.target.value) })} />
+                  value={line.sellingPrice == null
+                    ? (validCatalogUnitAmount(catalogPrice) ? catalogPrice : sellPriceRequired ? 0 : '')
+                    : line.sellingPrice}
+                  onBlur={event => {
+                    const value = Number(event.target.value)
+                    if (line.sellingPrice != null && value > 0 && value <= 1000000000)
+                      updateAmount(sellPriceErrorId, { sellingPrice: roundDecimal(event.target.value, 10) })
+                  }}
+                  onChange={event => updateAmount(sellPriceErrorId, { sellingPrice: event.target.value === '' ? undefined : Number(event.target.value) })} />
                   {unlistedKone && <p id={`${sellPriceErrorId}-help`} className="field-help">{fr
                     ? 'Avant la majoration KONE de 10 %.' : 'Before the 10% KONE markup.'}</p>}
+                  {line.partType === 'non-kone' && <p className="field-help">{fr
+                    ? 'Seul un prix personnalisé saisi remplace la formule de marge; VK13 seul ne la remplace pas.'
+                    : 'Only an entered custom price replaces the margin formula; VK13 alone does not.'}</p>}
                   <FieldError id={sellPriceErrorId} message={sellPriceError ? sellPriceErrorMessage : undefined} /></>
                 : <span>{fr ? 'Sans objet' : 'Not applicable'}</span>}</td>
             </tr>
@@ -316,7 +332,7 @@ export function CustomCostLines({ language, labor, materials, setLabor, setMater
               {LABOR_COLUMNS.map((column, slot) => {
                 const line = row.lines.find(line => line.role === column.role && line.time === column.time)
                 const invalidHours = showValidationErrors && !!line &&
-                  (!Number.isFinite(line.hours) || line.hours <= 0)
+                  (!Number.isFinite(line.hours) || roundDecimal(line.hours, 2) <= 0 || line.hours > 100000)
                 const hoursErrorId = `labor-hours-${row.lines[0].id}-${slot}`
                 return <td key={slot}><input type="number" className="text-input" min={line ? 0.01 : 0} max={100000}
                   required={!!line} aria-invalid={!!invalidHours}
@@ -325,9 +341,14 @@ export function CustomCostLines({ language, labor, materials, setLabor, setMater
                   title={line?.rate == null ? (fr ? 'Taux de la succursale; vérifié à l’enregistrement' : 'Branch rate; verified on Save')
                     : `${fr ? 'Taux enregistré' : 'Saved rate'}: ${money(line.rate)}`}
                   value={line?.hours || ''} disabled={locked || (!line && !canAdd && !row.lines.every(line => line.hours === 0))}
+                  onBlur={event => {
+                    const value = Number(event.target.value)
+                    if (value > 0 && value <= 100000 && roundDecimal(value, 2) > 0)
+                      setLabor(lines => editLaborGridHours(lines, row, slot, roundDecimal(event.target.value, 2)))
+                  }}
                   onChange={event => setLabor(lines => editLaborGridHours(lines, row, slot, Number(event.target.value)))} />
                   <FieldError id={hoursErrorId} message={invalidHours
-                    ? fr ? 'Saisissez des heures positives.' : 'Enter positive hours.'
+                    ? fr ? 'Saisissez des heures de 0,01 à 100000 après arrondissement.' : 'Enter hours from 0.01 to 100000 after rounding.'
                     : undefined} /></td>
               })}
               <td className="custom-grid-number"><output>{money(laborGridCost(row.lines, rates))}</output></td>

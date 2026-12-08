@@ -1,5 +1,6 @@
 import type { DraftLabor, DraftMaterial } from './draftContract'
 import { isUnlistedKone, materialEntryError } from './customMaterialCosts.ts'
+import { roundDecimal } from './decimalRounding.ts'
 
 export function whitespaceOnlyError(value: string | undefined, language: 'en' | 'fr'): string | undefined {
   if (value == null || value.length === 0 || value.trim()) return undefined
@@ -46,7 +47,8 @@ export function customCostsError(packageIds: string[], labor: DraftLabor[], mate
     return language === 'fr'
       ? 'Saisissez une main-d’œuvre ou un matériau. Au moins un est requis.'
       : 'Please enter either Labor or Material. At least one is required.'
-  const valid = labor.every((line) => packageIds.includes(line.packageId ?? '') && Number.isFinite(line.hours) && line.hours > 0)
+  const valid = labor.every((line) => packageIds.includes(line.packageId ?? '') && Number.isFinite(line.hours) &&
+    roundDecimal(line.hours, 2) > 0 && line.hours <= 100000)
     && materials.every((line) => packageIds.includes(line.packageId ?? '') && line.description.trim()
       && Number.isFinite(line.quantity) && line.quantity > 0 && Number.isFinite(line.unitCost)
       && (line.pricingSource === 'package' ? line.unitCost === 0 : line.unitCost > 0))

@@ -17,6 +17,43 @@ namespace RepairEstimator.Tests
 {
     public class PluginIntegrationTests
     {
+        [Theory]
+        [InlineData("save", null)]
+        [InlineData("save", "")]
+        [InlineData("submit", "   ")]
+        [InlineData("save", "not-a-guid")]
+        [InlineData("submit", "00000000-0000-0000-0000-000000000000")]
+        public void Draft_save_and_submit_reject_missing_or_invalid_job_type(string mode, string jobTypeId)
+        {
+            var db = new Pipeline();
+            var request = ExportSnapshot.Deserialize<Draft>(db.DraftJson());
+            request.mode = mode;
+            request.jobTypeId = jobTypeId;
+            var error = Assert.Throws<InvalidPluginExecutionException>(() => db.Save(ExportSnapshot.Serialize(request)));
+            Assert.Contains(string.IsNullOrWhiteSpace(jobTypeId) ? "Job type is required" : "Select a valid Job type", error.Message);
+            Assert.False(db.Rows.ContainsKey(db.EstimateId));
+        }
+
+        [Fact]
+        public void Existing_draft_requires_active_job_type_before_saving()
+        {
+            var db = new Pipeline();
+            var saved = ExportSnapshot.Deserialize<Draft>(db.Save(db.DraftJson()));
+            db.Rows[db.EstimateId].Attributes.Remove(Names.Estimate.JobType);
+            var loaded = ExportSnapshot.Deserialize<Draft>(db.Save("{\"mode\":\"load\",\"id\":\"" + db.EstimateId + "\"}"));
+            Assert.True(string.IsNullOrEmpty(loaded.jobTypeId));
+            loaded.mode = "save";
+            Assert.Contains("Job type is required",
+                Assert.Throws<InvalidPluginExecutionException>(() => db.Save(ExportSnapshot.Serialize(loaded))).Message);
+            loaded.jobTypeId = db.JobTypeId.ToString();
+            db.Rows[db.JobTypeId]["statecode"] = new OptionSetValue(1);
+            Assert.Contains("inactive",
+                Assert.Throws<InvalidPluginExecutionException>(() => db.Save(ExportSnapshot.Serialize(loaded))).Message);
+            db.Rows[db.JobTypeId]["statecode"] = new OptionSetValue(0);
+            var updated = ExportSnapshot.Deserialize<Draft>(db.Save(ExportSnapshot.Serialize(loaded)));
+            Assert.Equal(saved.jobTypeId, updated.jobTypeId);
+        }
+
         [Fact]
         public void Request_rates_roundtrip_and_apply_to_package_and_additional_material()
         {
@@ -72,7 +109,7 @@ namespace RepairEstimator.Tests
             line["re_sellingprice"] = 40m;
             db.Caller.Update(new Entity(Names.Estimate.Entity, db.EstimateId) { [Names.Estimate.NumberOfEquipment] = 1 });
             Assert.Equal(firstCost, db.Rows[db.EstimateId].GetAttributeValue<Money>(Names.Estimate.TotalTrueCost).Value);
-            Assert.Equal(firstPrice + (kone ? 11m : 0m) * line.GetAttributeValue<decimal>("re_quantity"),
+            Assert.Equal(firstPrice + (kone ? 11m : 10m) * line.GetAttributeValue<decimal>("re_quantity"),
                 db.Rows[db.EstimateId].GetAttributeValue<Money>(column).Value);
             var loaded = ExportSnapshot.Deserialize<Draft>(db.Save("{\"mode\":\"load\",\"id\":\"" + db.EstimateId + "\"}"));
             Assert.Equal(20m, loaded.materialLines[0].unitPrice);
@@ -82,8 +119,45 @@ namespace RepairEstimator.Tests
             Assert.Equal(40m, frozen.materials[0].cells.Single(c => c.key == "re_sellingprice").number);
             line["re_sellingprice"] = null;
             db.Caller.Update(new Entity(Names.Estimate.Entity, db.EstimateId) { [Names.Estimate.NumberOfEquipment] = 1 });
-            Assert.Equal(firstPrice - (kone ? 11m : 0m) * line.GetAttributeValue<decimal>("re_quantity"),
-                db.Rows[db.EstimateId].GetAttributeValue<Money>(column).Value);
+            if (kone)
+                Assert.Equal(firstPrice - 11m * line.GetAttributeValue<decimal>("re_quantity"),
+                    db.Rows[db.EstimateId].GetAttributeValue<Money>(column).Value);
+            else
+                Assert.NotEqual(firstPrice, db.Rows[db.EstimateId].GetAttributeValue<Money>(column).Value);
+        }
+
+        [Fact]
+        public void Manual_non_kone_precise_cost_and_selling_price_roundtrip_and_affect_pricing()
+        {
+            var db = new Pipeline();
+            db.Rows[db.BranchId]["re_branchnumber"] = "SYNTHETIC";
+            db.Rows[db.PackageId]["re_iscustompackage"] = true;
+            var request = ExportSnapshot.Deserialize<Draft>(db.DraftJson());
+            request.accountId = db.Add("account", ("re_salesforceaccountid", "source-account"),
+                ("re_salesorganizations", "MKOF"), ("accountnumber", "A1"), ("name", "Account")).Id.ToString();
+            AddCustomDescriptionLines(request);
+            var material = request.materialLines.Single();
+            material.partType = "non-kone";
+            material.pricingSource = "manual";
+            material.unitCost = 25.1234567891m;
+            material.sellingPrice = 30m;
+            db.Save(ExportSnapshot.Serialize(request));
+            var loaded = ExportSnapshot.Deserialize<Draft>(db.Save("{\"mode\":\"load\",\"id\":\"" + db.EstimateId + "\"}"));
+            var saved = Assert.Single(loaded.materialLines);
+            Assert.Equal(25.1234567891m, saved.unitCost);
+            Assert.Equal(30m, saved.sellingPrice);
+            var header = db.Rows[db.EstimateId];
+            var initial = header.GetAttributeValue<Money>(Names.Estimate.SuggestedPrice).Value;
+            var cost = header.GetAttributeValue<Money>(Names.Estimate.TotalTrueCost).Value;
+            loaded.mode = "save";
+            saved.sellingPrice = 40m;
+            db.Save(ExportSnapshot.Serialize(loaded));
+            header = db.Rows[db.EstimateId];
+            Assert.Equal(cost, header.GetAttributeValue<Money>(Names.Estimate.TotalTrueCost).Value);
+            Assert.Equal(initial + 10m * saved.quantity, header.GetAttributeValue<Money>(Names.Estimate.SuggestedPrice).Value);
+            var frozen = ExportSnapshot.Capture(db.Caller, header, Guid.NewGuid(), "sample");
+            Assert.Equal(25.1234567891m, frozen.materials.Single().cells.Single(c => c.key == "re_unitcostprecise").number);
+            Assert.Equal(40m, frozen.materials.Single().cells.Single(c => c.key == "re_sellingprice").number);
         }
 
         [Fact]
@@ -159,7 +233,7 @@ namespace RepairEstimator.Tests
                 line["re_sellingprice"] = 40m;
                 db.Caller.Update(new Entity(Names.Estimate.Entity, db.EstimateId) { [Names.Estimate.NumberOfEquipment] = 1 });
                 Assert.Equal(firstCost, db.Rows[db.EstimateId].GetAttributeValue<Money>(Names.Estimate.TotalTrueCost).Value);
-                Assert.Equal(firstPrice + (kone ? 11m : 0m) * line.GetAttributeValue<decimal>("re_quantity"),
+                Assert.Equal(firstPrice + (kone ? 11m : 10m) * line.GetAttributeValue<decimal>("re_quantity"),
                     db.Rows[db.EstimateId].GetAttributeValue<Money>(column).Value);
                 var loaded = ExportSnapshot.Deserialize<Draft>(db.Save("{\"mode\":\"load\",\"id\":\"" + db.EstimateId + "\"}"));
                 Assert.Equal(0m, loaded.materialLines.Single().unitPrice);
@@ -370,7 +444,7 @@ namespace RepairEstimator.Tests
             request.materialLines = new List<MaterialInput> {
                 new MaterialInput { id = "custom-material", packageId = request.packages[0].id,
                     description = "Manual part", vendor = "Independent", part = "P1",
-                    quantity = 1, unitCost = 25, pricingSource = "manual", partType = "non-kone" }
+                    quantity = 1, unitCost = 25, sellingPrice = 30, pricingSource = "manual", partType = "non-kone" }
             };
         }
 
@@ -1059,14 +1133,14 @@ namespace RepairEstimator.Tests
                 "\"materialLines\":[{\"packageId\":\"" + db.PackageId +
                 "\",\"description\":\"Motor\",\"part\":\"KM1\",\"quantity\":50,\"unitCost\":0,\"partType\":\"kone\",\"pricingSource\":\"package\"}," +
                 "{\"packageId\":\"" + db.PackageId +
-                "\",\"description\":\"Bracket\",\"part\":\"BRACKET-1\",\"quantity\":2,\"unitCost\":10,\"partType\":\"non-kone\",\"pricingSource\":\"manual\"}]}";
+                "\",\"description\":\"Bracket\",\"part\":\"BRACKET-1\",\"quantity\":2,\"unitCost\":10,\"sellingPrice\":34,\"partType\":\"non-kone\",\"pricingSource\":\"manual\"}]}";
             var response = db.Save(json);
             Assert.Contains("\"materialBeforeMarkup\":617.45", response);
             Assert.Contains("\"pricingSource\":\"package\"", response);
             Assert.Contains("\"pricingState\":\"" + PricingEngine.Version + "\"", response);
             var header = db.Rows[db.EstimateId];
             Assert.Equal(941.25m, header.GetAttributeValue<Money>(Names.Estimate.TotalTrueCost).Value);
-            Assert.Equal(1517.77m, header.GetAttributeValue<Money>(Names.Estimate.SuggestedPriceKoneMaterial).Value);
+            Assert.Equal(1530.69m, header.GetAttributeValue<Money>(Names.Estimate.SuggestedPriceKoneMaterial).Value);
             db.Rows[db.PackageId]["re_materialbeforemarkup"] = new Money(999m);
             db.Rows[db.PackageId]["re_materialmisctaxcost"] = new Money(1999m);
             response = db.Save(response);
@@ -1137,7 +1211,7 @@ namespace RepairEstimator.Tests
             public readonly Dictionary<Guid, Entity> Rows = new Dictionary<Guid, Entity>();
             public readonly List<string> Traces = new List<string>(), ConfigReads = new List<string>();
             public readonly Guid EstimateId = Guid.NewGuid(), BranchId = Guid.NewGuid(), StateId = Guid.NewGuid(),
-                CountryId = Guid.NewGuid(), CurrencyId = Guid.NewGuid(), TypeId = Guid.NewGuid(),
+                CountryId = Guid.NewGuid(), CurrencyId = Guid.NewGuid(), TypeId = Guid.NewGuid(), JobTypeId = Guid.NewGuid(),
                 PackageId = Guid.NewGuid(), EquipmentId = Guid.NewGuid(), UserId = Guid.NewGuid(), AccountId = Guid.NewGuid();
             public IOrganizationService Caller { get; }
             readonly IOrganizationService config;
@@ -1174,7 +1248,9 @@ namespace RepairEstimator.Tests
                                 new MoneyAttributeMetadata { LogicalName = "re_materialbeforemarkup" },
                                 new BooleanAttributeMetadata { LogicalName = "re_packagepricedkone" }
                             }
-                            : new AttributeMetadata[] { new PicklistAttributeMetadata { LogicalName = "re_materialpricingmode",
+                            : new AttributeMetadata[] { new DecimalAttributeMetadata { LogicalName = "re_unitcostprecise", Precision = 10 },
+                              new DecimalAttributeMetadata { LogicalName = "re_sellingprice", Precision = 10 },
+                              new PicklistAttributeMetadata { LogicalName = "re_materialpricingmode",
                                 OptionSet = new OptionSetMetadata(new OptionMetadataCollection(new[] { 126110000, 126110001 }
                                     .Select(v => new OptionMetadata(new Label("", 1033), v)).ToList())) } });
                         var response = new RetrieveEntityResponse();
@@ -1375,6 +1451,7 @@ namespace RepairEstimator.Tests
                     ("re_market", new OptionSetValue(126110000)), ("re_margingroup", new EntityReference("re_margingroup", group)));
                 Fixed(StateId, Names.StateProvince.Entity, ("re_country", new EntityReference("re_country", CountryId)));
                 Fixed(TypeId, Names.EquipmentType.Entity);
+                Fixed(JobTypeId, Names.JobType.Entity);
                 Fixed(PackageId, Names.RepairPackage.Entity, ("re_packagenumber", "P1"), ("re_packagenameen", "Package"),
                     ("re_proposalscopeen", "Scope"), ("re_mechanichours", 2m), ("re_materialmisctaxcost", new Money(100m)),
                     ("re_currency", new EntityReference("transactioncurrency", CurrencyId)));
@@ -1410,7 +1487,7 @@ namespace RepairEstimator.Tests
                     ",\"title\":\"Draft\",\"building\":\"Building\",\"customer\":\"Customer\",\"email\":\"customer@example.invalid\",\"accountId\":\"" +
                     AccountId + "\",\"branchId\":\"" +
                     BranchId + "\",\"stateId\":\"" + StateId + "\",\"equipmentTypeId\":\"" + TypeId +
-                    "\",\"market\":126110000,\"fields\":[{\"key\":\"re_proposallanguage\",\"value\":\"126110000\"}," +
+                    "\",\"jobTypeId\":\"" + JobTypeId + "\",\"market\":126110000,\"fields\":[{\"key\":\"re_proposallanguage\",\"value\":\"126110000\"}," +
                     "{\"key\":\"re_timecategory\",\"value\":\"126110000\"},{\"key\":\"re_usetax\",\"value\":\"0\"}," +
                     "{\"key\":\"re_freight\",\"value\":\"0\"}],\"equipment\":[{\"number\":\"E1\",\"matched\":" +
                     (UseMatchedEquipment ? "true,\"id\":\"" + EquipmentId + "\"" : "false") +

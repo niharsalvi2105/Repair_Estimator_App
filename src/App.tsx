@@ -847,7 +847,7 @@ function App() {
     save: 'Enregistrer le brouillon', saving: 'Enregistrement…', saved: 'Brouillon enregistré',
     open: 'Ouvrir le brouillon', working: 'Opération en cours…', new: 'Nouveau brouillon',
     warning: 'Des modifications ne sont pas enregistrées. Les abandonner ?',
-    required: 'Renseignez le nom de l’opportunité, le compte, le contact, le courriel du contact, la province, les équipements, les forfaits, la langue et la catégorie de temps.',
+    required: 'Renseignez le nom de l’opportunité, le compte, le contact, le courriel du contact, la province, le type d’équipement, le type de travaux, les équipements, les forfaits, la langue et la catégorie de temps.',
     note: 'Enregistrez un brouillon ou soumettez le devis depuis la vérification finale. La soumission valide les prix et verrouille les modifications, sans envoyer de courriel.',
     error: 'Opération impossible. Vérifiez que le service Dataverse re_DraftEstimate est déployé et que vos autorisations sont suffisantes. En cas de conflit ou de délai dépassé, rechargez le brouillon avant de réessayer.',
     reload: 'Recharger le brouillon', locked: 'La succursale reste fixe. Changer de marché démarre une nouvelle demande.',
@@ -856,7 +856,7 @@ function App() {
     save: 'Save draft', saving: 'Saving…', saved: 'Draft saved',
     open: 'Open draft', working: 'Operation in progress…', new: 'New draft',
     warning: 'There are unsaved changes. Discard them?',
-    required: 'Complete opportunity name, Account, Contact, Contact email, province, equipment, packages, proposal language and time category.',
+    required: 'Complete opportunity name, Account, Contact, Contact email, province, equipment type, job type, equipment, packages, proposal language and time category.',
     note: 'Save a draft or submit from Review. Submission validates pricing and locks editing; no email is sent.',
     error: 'Operation failed. Check that the Dataverse re_DraftEstimate service is deployed and you have permission. After a conflict or timeout, reload the draft before retrying.',
     reload: 'Reload draft', locked: 'Branch stays fixed. Changing market starts a new request.',
@@ -868,7 +868,7 @@ function App() {
   const draftComplete = Boolean(estimateTitle.trim() && customerName.trim() && customerEmail.trim() && stateId && costEquipmentValid
     && !phoneError
     && selectedAccount?.id && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customerEmail.trim())
-    && branchId && equipmentTypeId && selectedEquipment.length && selectedPackages.length
+    && branchId && equipmentTypeId && jobTypeId && selectedEquipment.length && selectedPackages.length
     && selectedPackages.every((item) => validPackageEquipment(item, selectedEquipment))
     && requestInputs.re_proposallanguage && requestInputs.re_timecategory
     && selectedBranch?._re_currency_value && draftReferences

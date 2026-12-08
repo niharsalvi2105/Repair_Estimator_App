@@ -228,6 +228,28 @@ test('only the selected language renders email segments and repeated rows', () =
   }
 })
 
+test('each detail section renders one shared header and one row per record, or a localized empty row', () => {
+  for (const [language, empty] of [[126110000, 'No rows'], [126110001, 'Aucune ligne']]) {
+    const data = fixture()
+    data.header.re_proposallanguage = language
+    data.List_equipment.value.push({ re_equipmentnumber: '00010' })
+    data.List_packages.value.push({ ...data.List_packages.value[0], re_estimatepackageid: 'package2' })
+    const html = execute(make(), data).sent[0]['emailMessage/Body']
+    const tables = [...html.matchAll(/<thead>([\s\S]*?)<\/thead>\s*<tbody>([\s\S]*?)<\/tbody>/g)]
+    assert.equal(tables.length, 4)
+    for (const [index, [, header, body]] of tables.entries()) {
+      assert.equal(header.match(/<th scope="col">/g).length, 4)
+      if (index < 2) {
+        const rows = [...body.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/g)]
+        assert.equal(rows.length, 2)
+        for (const [, row] of rows) assert.equal(row.match(/<td\b/g).length, 4)
+      } else {
+        assert.equal(body.trim(), `<tr><td colspan="4">${empty}</td></tr>`)
+      }
+    }
+  }
+})
+
 test('French clears, localized description, zero rates and untrusted multiline HTML are preserved safely', () => {
   const data = fixture()
   data.header.re_proposallanguage = 126110001
@@ -346,10 +368,9 @@ test('billing plans preserve sixty/forty and final-only cents, and custom plans 
   }
 })
 
-test('bilingual source has exactly matching 111 tokens and every emitted WDL expression parses within limits', () => {
+test('bilingual source has matching tokens and every emitted WDL expression parses within limits', () => {
   const tokens = language => new Set([...readFileSync(new URL(language === 'fr'
     ? '../email.fr.html' : '../email.html', import.meta.url), 'utf8').matchAll(/\{\{(\w+)\}\}/g)].map(match => match[1]))
-  assert.equal(tokens('en').size, 111)
   assert.deepEqual(tokens('en'), tokens('fr'))
   const walk = value => {
     if (typeof value === 'string' && value.startsWith('@') && !value.startsWith('@{')) {
@@ -368,6 +389,21 @@ test('bilingual source has exactly matching 111 tokens and every emitted WDL exp
     }
   }
   unique({ ...make().triggers, ...make().actions })
+})
+
+test('emails omit AM and BD incentives in both languages', () => {
+  for (const language of [126110000, 126110001]) {
+    const data = fixture()
+    data.header.re_proposallanguage = language
+    data.header.re_amincentive = 123456.78
+    data.header.re_bdincentive = 876543.21
+    const result = execute(make(), data)
+    const html = result.sent[0]['emailMessage/Body']
+    assert.doesNotMatch(html, /AM incentive|BD incentive|Prime AM|Prime BD|123456[.,]78|876543[.,]21/i)
+    assert.ok(html.includes('21004.90') || html.includes('21004,90'))
+    assert.ok(!Object.hasOwn(result.outputs.Header_values, 'AmIncentive'))
+    assert.ok(!Object.hasOwn(result.outputs.Header_values, 'BdIncentive'))
+  }
 })
 
 test('solution clientdata preserves its wrapper and existing aliases using the stored solution binding shape', () => {

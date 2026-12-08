@@ -21,8 +21,9 @@ test('selling price is an independent optional catalog snapshot with strict limi
   assert.equal(parseDraft(record).materialLines[0].unitPrice, 20)
   for (const sellingPrice of [0, -1, Infinity, NaN, '25', 1000000001, .12345678901])
     assert.throws(() => parseDraft({ ...record, materialLines: [{ ...record.materialLines[0], sellingPrice }] }), /snapshot/)
-  assert.throws(() => parseDraft({ ...record, materialLines: [{ ...record.materialLines[0],
-    partType: 'non-kone', markupPercent: undefined, catalogPartId: undefined }] }), /snapshot/)
+  assert.equal(parseDraft({ ...record, materialLines: [{ ...record.materialLines[0],
+    partType: 'non-kone', markupPercent: undefined, catalogPartId: undefined, unitPrice: undefined,
+    pricingSource: 'manual' }] }).materialLines[0].sellingPrice, 25.123456789)
 })
 
 test('cost equipment numbers must be selected for the referenced package, preserving leading zeros', () => {
