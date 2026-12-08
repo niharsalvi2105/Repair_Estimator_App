@@ -2,6 +2,52 @@
 
 ## 1. Scope and evidence
 
+### CSTM material precision and explicit Non-KONE price (2026.15, local source)
+
+Drafts Save requires positive effective selling prices on classified itemized
+materials: catalog VK13 may supply the default, but manual KONE and Non-KONE
+require an entered price. Legacy unclassified rows and package-priced
+references keep their existing contract. Entered prices and unit
+costs normalize to ten decimals, retaining them in the existing precise material
+snapshot columns. Pricing validates these snapshots. For CSTM Non-KONE lines
+with a custom `re_sellingprice`, suggested pricing uses quantity times that
+price plus the line's applicable request tax and freight. Lines without an
+override, including catalog lines displaying VK13, retain the previous
+landed-cost/material-margin-floor formula. Mixed lines use their respective
+routes; itemized KONE retains its existing 10% markup. True cost does not use
+the selling price. Output version is `2026.15`.
+
+Excel import, UI blur and Drafts Save round entered material cost, cost override
+and selling price to ten decimals, and custom labor hours to two decimals,
+using midpoint away from zero. Normalization precedes child validation and
+calculation; raw out-of-range values and positive values rounding to zero
+still fail. Quantity, trusted catalog source/configuration values, formula
+precision and two-decimal currency outputs are unchanged. The Drafts API
+requires the existing precise-cost/selling-price decimal schema for manual
+precision or price; no plugin registrations, images, permissions or locks
+change. Local engine and synthetic pipeline tests cover source behavior, not
+deployed behavior. Deploy the matching frontend and both signed assemblies
+after verifying schema; existing estimates require explicit recalculation.
+No tenant changes or deployment were performed. The labor change requires no
+schema migration; existing `re_estimatelaborline.re_hours` retains two decimals.
+
+Validation evidence: the full local Drafts harness passed, including midpoint
+rounding and Save/Load retention for hours, manual material amounts and catalog
+cost overrides, plus rejection of rounded-zero and raw out-of-range values and
+missing manual Non-KONE selling prices. All 172 synthetic pricing/integration
+cases passed. These checks do not prove tenant schema, plugin registration or
+deployed runtime behavior; legacy unclassified input compatibility is retained.
+
+### Required estimate Job Type (local source)
+
+Drafts Save and Submit reject missing or malformed `jobTypeId` before writing;
+the existing reference lookup continues to require an active `re_jobtype` row.
+The `re_repairestimate.re_jobtype` lookup is unchanged, and legacy drafts can
+still be loaded without a value. Direct Save/Submit callers must now supply a
+valid Job Type. Pricing formulas, registrations, images and permissions are
+unchanged. Synthetic pipeline tests passed; the Drafts assembly has not been
+deployed or verified against the tenant.
+
 ### Request-level Tax/Freight contract (pricing 2026.14, local source)
 
 Draft Save makes `re_usetax` and `re_freight` optional request fields. Omitted,
@@ -546,11 +592,13 @@ Actual only calculated if sell>0. Recommended must0..less than1. Negative actual
 For custom KONE alternative suggested price:
 
 ```text
+Non-KONE contribution = sum(explicit unit sell * quantity * (1 + applicable tax + freight))
+                      + unpriced Non-KONE landed cost
+                        /(1-max(material margin floor,recommended CMII))
 round2((total true cost-KONE material cost-Non-KONE landed cost)
        /(1-recommended CMII)
        + KONE selling contribution
-       + Non-KONE landed cost
-         /(1-max(material margin floor,recommended CMII)))
+       + Non-KONE contribution)
 ```
 
 Contribution differs by mutually constrained route:

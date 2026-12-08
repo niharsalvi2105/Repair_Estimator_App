@@ -111,49 +111,82 @@
 <tr><td class="email-column" width="50%" valign="top" style="padding:10px;border-bottom:1px solid #c8d9fa;word-wrap:break-word;overflow-wrap:anywhere;"><span style="font-size:12px;line-height:18px;color:#527596;">Offres concurrentes</span><br><strong style="font-size:15px;line-height:22px;color:#183d60;">{{CompetingBids}}</strong></td><td class="email-column" width="50%"></td></tr></table>
               </div>
               <h2 style="margin:26px 0 12px;padding:12px 16px;background-color:#e7f0ff;border-left:5px solid #1450f5;color:#081b52;font-size:19px;line-height:26px;">&Eacute;quipement</h2>
-              <p style="margin:0 0 10px;font-size:13px;line-height:20px;color:#526477;">Chaque fiche repr&eacute;sente un &eacute;quipement enregistr&eacute;.</p>
-              <!-- BEGIN repeat equipment -->
-              <div style="margin-bottom:12px;padding:16px;background-color:#f2f6ff;border:1px solid #c8d9fa;border-radius:6px;border-left:5px solid #1450f5;font-size:14px;line-height:24px;word-wrap:break-word;overflow-wrap:anywhere;">
-                <p style="margin:0;color:#315a9a;font-size:12px;line-height:18px;">&Eacute;QUIPEMENT &middot; {{EquipmentNumber}}</p>
-                <p style="margin:4px 0 10px;color:#183d60;font-size:17px;line-height:24px;font-weight:bold;">{{EquipmentName}}</p>
-                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;table-layout:fixed;"><tr><td class="email-column" width="50%" valign="top" style="padding:10px;border-bottom:1px solid #c8d9fa;word-wrap:break-word;overflow-wrap:anywhere;"><span style="font-size:12px;line-height:18px;color:#527596;">Emplacement</span><br><strong style="font-size:15px;line-height:22px;color:#183d60;">{{EquipmentLocation}}</strong></td><td class="email-column" width="50%" valign="top" style="padding:10px;border-bottom:1px solid #c8d9fa;word-wrap:break-word;overflow-wrap:anywhere;"><span style="font-size:12px;line-height:18px;color:#527596;">Client</span><br><strong style="font-size:15px;line-height:22px;color:#183d60;">{{EquipmentCustomer}}</strong></td></tr>
-<tr><td class="email-column" width="50%" valign="top" style="padding:10px;border-bottom:1px solid #c8d9fa;word-wrap:break-word;overflow-wrap:anywhere;"><span style="font-size:12px;line-height:18px;color:#527596;">Fabricant / &acirc;ge</span><br><strong style="font-size:15px;line-height:22px;color:#183d60;">{{EquipmentOem}} / {{EquipmentAge}}</strong></td><td class="email-column" width="50%" valign="top" style="padding:10px;border-bottom:1px solid #c8d9fa;word-wrap:break-word;overflow-wrap:anywhere;"><span style="font-size:12px;line-height:18px;color:#527596;">Correspondance aux donn&eacute;es de r&eacute;f&eacute;rence</span><br><strong style="font-size:15px;line-height:22px;color:#183d60;">{{EquipmentMatched}}</strong></td></tr></table>
-              </div>
-              <!-- END repeat equipment -->
+              <table width="100%" cellpadding="4" cellspacing="0" style="width:100%;border-collapse:collapse;table-layout:fixed;font-size:13px;line-height:17px;word-wrap:break-word;overflow-wrap:anywhere;">
+                <thead><tr bgcolor="#e7f0ff" align="left" valign="top">
+                  <th scope="col">&Eacute;quipement</th>
+                  <th scope="col">Emplacement / client</th>
+                  <th scope="col">Fabricant / &acirc;ge</th>
+                  <th scope="col">Correspondance de r&eacute;f&eacute;rence</th>
+                </tr></thead>
+                <tbody>
+                  <!-- BEGIN repeat equipment -->
+                  <tr valign="top">
+                    <td style="border-bottom:1px solid #c8d9fa;"><strong>{{EquipmentNumber}}</strong><br>{{EquipmentName}}</td>
+                    <td style="border-bottom:1px solid #c8d9fa;">{{EquipmentLocation}}<br>{{EquipmentCustomer}}</td>
+                    <td style="border-bottom:1px solid #c8d9fa;">{{EquipmentOem}} / {{EquipmentAge}}</td>
+                    <td style="border-bottom:1px solid #c8d9fa;">{{EquipmentMatched}}</td>
+                  </tr>
+                  <!-- END repeat equipment -->
+                </tbody>
+              </table>
               <h2 style="margin:26px 0 12px;padding:12px 16px;background-color:#e7f0ff;border-left:5px solid #1450f5;color:#081b52;font-size:19px;line-height:26px;">Forfaits et port&eacute;e des travaux</h2>
               <p style="margin:0 0 10px;font-size:13px;line-height:20px;color:#526477;">Les co&ucirc;ts des forfaits ci-dessous sont des aper&ccedil;us, et non des totaux enregistr&eacute;s suppl&eacute;mentaires.</p>
-              <!-- BEGIN repeat package -->
-              <div style="margin-bottom:12px;padding:16px;background-color:#ffffff;border:1px solid #dce4ec;border-left:5px solid #1450f5;font-size:14px;line-height:24px;word-wrap:break-word;overflow-wrap:anywhere;">
-                <p style="margin:0;color:#315a9a;font-size:12px;line-height:18px;">FORFAIT &middot; {{PackageNumber}}</p>
-                <p style="margin:4px 0 10px;color:#183d60;font-size:17px;line-height:24px;font-weight:bold;">{{PackageName}}</p>
-                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;table-layout:fixed;"><tr><td class="email-column" width="50%" valign="top" style="padding:10px;border-bottom:1px solid #c8d9fa;word-wrap:break-word;overflow-wrap:anywhere;"><span style="font-size:12px;line-height:18px;color:#527596;">Type de forfait</span><br><strong style="font-size:15px;line-height:22px;color:#183d60;">{{PackageType}}</strong></td><td class="email-column" width="50%" valign="top" style="padding:10px;border-bottom:1px solid #c8d9fa;word-wrap:break-word;overflow-wrap:anywhere;"><span style="font-size:12px;line-height:18px;color:#527596;">&Eacute;quipements affect&eacute;s</span><br><strong style="font-size:15px;line-height:22px;color:#183d60;">{{PackageEquipment}}</strong></td></tr>
-<tr><td class="email-column" width="50%" valign="top" style="padding:10px;border-bottom:1px solid #c8d9fa;word-wrap:break-word;overflow-wrap:anywhere;"><span style="font-size:12px;line-height:18px;color:#527596;">Nombre d'&eacute;quipements</span><br><strong style="font-size:15px;line-height:22px;color:#183d60;">{{PackageEquipmentQuantity}}</strong></td><td class="email-column" width="50%" valign="top" style="padding:10px;border-bottom:1px solid #c8d9fa;word-wrap:break-word;overflow-wrap:anywhere;"><span style="font-size:12px;line-height:18px;color:#527596;">Port&eacute;e des travaux</span><br><strong style="font-size:15px;line-height:22px;color:#183d60;">{{PackageScope}}</strong></td></tr>
-<tr><td class="email-column" width="50%" valign="top" style="padding:10px;border-bottom:1px solid #c8d9fa;word-wrap:break-word;overflow-wrap:anywhere;"><span style="font-size:12px;line-height:18px;color:#527596;">Heures de main-d'&oelig;uvre</span><br><strong style="font-size:15px;line-height:22px;color:#183d60;">{{PackageLaborHours}}</strong></td><td class="email-column" width="50%" valign="top" style="padding:10px;border-bottom:1px solid #c8d9fa;word-wrap:break-word;overflow-wrap:anywhere;"><span style="font-size:12px;line-height:18px;color:#527596;">Taux de co&ucirc;t m&eacute;canicien</span><br><strong style="font-size:15px;line-height:22px;color:#183d60;">{{PackageMechanicRate}}</strong></td></tr>
-<tr><td class="email-column" width="50%" valign="top" style="padding:10px;border-bottom:1px solid #c8d9fa;word-wrap:break-word;overflow-wrap:anywhere;"><span style="font-size:12px;line-height:18px;color:#527596;">Co&ucirc;t de main-d'&oelig;uvre</span><br><strong style="font-size:15px;line-height:22px;color:#183d60;">{{PackageLaborCost}}</strong></td><td class="email-column" width="50%" valign="top" style="padding:10px;border-bottom:1px solid #c8d9fa;word-wrap:break-word;overflow-wrap:anywhere;"><span style="font-size:12px;line-height:18px;color:#527596;">Mat&eacute;riaux avant taxe / fret</span><br><strong style="font-size:15px;line-height:22px;color:#183d60;">{{PackageMaterialCost}}</strong></td></tr>
-<tr><td class="email-column" width="50%" valign="top" style="padding:10px;border-bottom:1px solid #c8d9fa;word-wrap:break-word;overflow-wrap:anywhere;"><span style="font-size:12px;line-height:18px;color:#527596;">Montant KONE avant majoration / final</span><br><strong style="font-size:15px;line-height:22px;color:#183d60;">{{PackageKoneBeforeMarkup}} / {{PackageKoneFinalAmount}}</strong></td><td class="email-column" width="50%" valign="top" style="padding:10px;border-bottom:1px solid #c8d9fa;word-wrap:break-word;overflow-wrap:anywhere;"><span style="font-size:12px;line-height:18px;color:#527596;">Taxe / fret applicables</span><br><strong style="font-size:15px;line-height:22px;color:#183d60;">{{PackageTaxPercent}} / {{PackageFreightPercent}}</strong></td></tr>
-<tr><td class="email-column" width="50%" valign="top" style="padding:10px;border-bottom:1px solid #c8d9fa;word-wrap:break-word;overflow-wrap:anywhere;"><span style="font-size:12px;line-height:18px;color:#527596;">Co&ucirc;t estim&eacute; du forfait (aper&ccedil;u)</span><br><strong style="font-size:15px;line-height:22px;color:#183d60;">{{PackageEstimatedCost}}</strong></td><td class="email-column" width="50%"></td></tr></table>
-              </div>
-              <!-- END repeat package -->
+              <table width="100%" cellpadding="4" cellspacing="0" style="width:100%;border-collapse:collapse;table-layout:fixed;font-size:13px;line-height:17px;word-wrap:break-word;overflow-wrap:anywhere;">
+                <thead><tr bgcolor="#e7f0ff" align="left" valign="top">
+                  <th scope="col">Forfait / type</th>
+                  <th scope="col">&Eacute;quipement / port&eacute;e</th>
+                  <th scope="col">Main-d&rsquo;&oelig;uvre</th>
+                  <th scope="col">Aper&ccedil;u des co&ucirc;ts</th>
+                </tr></thead>
+                <tbody>
+                  <!-- BEGIN repeat package -->
+                  <tr valign="top">
+                    <td style="border-bottom:1px solid #c8d9fa;"><strong>{{PackageNumber}} &middot; {{PackageName}}</strong><br>{{PackageType}}</td>
+                    <td style="border-bottom:1px solid #c8d9fa;">{{PackageEquipment}} (qt&eacute;: {{PackageEquipmentQuantity}})<br>{{PackageScope}}</td>
+                    <td style="border-bottom:1px solid #c8d9fa;">{{PackageLaborHours}} h<br>Taux m&eacute;canicien: {{PackageMechanicRate}}<br>Co&ucirc;t de main-d&rsquo;&oelig;uvre: {{PackageLaborCost}}</td>
+                    <td style="border-bottom:1px solid #c8d9fa;">Mat&eacute;riaux avant taxe/fret: {{PackageMaterialCost}}<br>KONE avant majoration / final: {{PackageKoneBeforeMarkup}} / {{PackageKoneFinalAmount}}<br>Taxe / fret: {{PackageTaxPercent}} / {{PackageFreightPercent}}<br><strong>Total: {{PackageEstimatedCost}}</strong></td>
+                  </tr>
+                  <!-- END repeat package -->
+                </tbody>
+              </table>
               <h2 style="margin:26px 0 12px;padding:12px 16px;background-color:#e7f0ff;border-left:5px solid #1450f5;color:#081b52;font-size:19px;line-height:26px;">D&eacute;tail de la main-d'&oelig;uvre</h2>
-              <!-- BEGIN repeat labor -->
-              <div style="margin-bottom:12px;padding:16px;background-color:#f2f6ff;border:1px solid #dce4ec;border-left:5px solid #1450f5;font-size:14px;line-height:24px;word-wrap:break-word;overflow-wrap:anywhere;">
-                <p style="margin:0 0 8px;color:#183d60;font-size:16px;line-height:24px;font-weight:bold;">{{LaborRole}} &middot; {{LaborTimeCategory}}</p>
-                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;table-layout:fixed;"><tr><td class="email-column" width="50%" valign="top" style="padding:10px;border-bottom:1px solid #c8d9fa;word-wrap:break-word;overflow-wrap:anywhere;"><span style="font-size:12px;line-height:18px;color:#527596;">Forfait / &eacute;quipement</span><br><strong style="font-size:15px;line-height:22px;color:#183d60;">{{LaborPackage}} / {{LaborEquipmentNumber}}</strong></td><td class="email-column" width="50%" valign="top" style="padding:10px;border-bottom:1px solid #c8d9fa;word-wrap:break-word;overflow-wrap:anywhere;"><span style="font-size:12px;line-height:18px;color:#527596;">Heures</span><br><strong style="font-size:15px;line-height:22px;color:#183d60;">{{LaborHours}}</strong></td></tr>
-<tr><td class="email-column" width="50%" valign="top" style="padding:10px;border-bottom:1px solid #c8d9fa;word-wrap:break-word;overflow-wrap:anywhere;"><span style="font-size:12px;line-height:18px;color:#527596;">Taux de co&ucirc;t enregistr&eacute;</span><br><strong style="font-size:15px;line-height:22px;color:#183d60;">{{LaborRate}}</strong></td><td class="email-column" width="50%" valign="top" style="padding:10px;border-bottom:1px solid #c8d9fa;word-wrap:break-word;overflow-wrap:anywhere;"><span style="font-size:12px;line-height:18px;color:#527596;">Co&ucirc;t de la ligne</span><br><strong style="font-size:15px;line-height:22px;color:#183d60;">{{LaborLineCost}}</strong></td></tr></table>
-              </div>
-              <!-- END repeat labor -->
+              <table width="100%" cellpadding="4" cellspacing="0" style="width:100%;border-collapse:collapse;table-layout:fixed;font-size:13px;line-height:17px;word-wrap:break-word;overflow-wrap:anywhere;">
+                <thead><tr bgcolor="#e7f0ff" align="left" valign="top">
+                  <th scope="col">R&ocirc;le / cat&eacute;gorie de temps</th>
+                  <th scope="col">Forfait / &eacute;quipement</th>
+                  <th scope="col">Heures</th>
+                  <th scope="col">Taux enregistr&eacute; / co&ucirc;t de la ligne</th>
+                </tr></thead>
+                <tbody>
+                  <!-- BEGIN repeat labor -->
+                  <tr valign="top">
+                    <td style="border-bottom:1px solid #c8d9fa;">{{LaborRole}} &middot; {{LaborTimeCategory}}</td>
+                    <td style="border-bottom:1px solid #c8d9fa;">{{LaborPackage}} / {{LaborEquipmentNumber}}</td>
+                    <td style="border-bottom:1px solid #c8d9fa;">{{LaborHours}}</td>
+                    <td style="border-bottom:1px solid #c8d9fa;">{{LaborRate}} / <strong>{{LaborLineCost}}</strong></td>
+                  </tr>
+                  <!-- END repeat labor -->
+                </tbody>
+              </table>
               <h2 style="margin:26px 0 12px;padding:12px 16px;background-color:#e7f0ff;border-left:5px solid #1450f5;color:#081b52;font-size:19px;line-height:26px;">D&eacute;tail des mat&eacute;riaux</h2>
-              <!-- BEGIN repeat material -->
-              <div style="margin-bottom:12px;padding:16px;background-color:#f2f6ff;border:1px solid #dce4ec;border-left:5px solid #1450f5;font-size:14px;line-height:24px;word-wrap:break-word;overflow-wrap:anywhere;">
-                <p style="margin:0 0 8px;color:#183d60;font-size:16px;line-height:24px;font-weight:bold;">{{MaterialDescription}}</p>
-                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;table-layout:fixed;"><tr><td class="email-column" width="50%" valign="top" style="padding:10px;border-bottom:1px solid #c8d9fa;word-wrap:break-word;overflow-wrap:anywhere;"><span style="font-size:12px;line-height:18px;color:#527596;">Forfait / &eacute;quipement</span><br><strong style="font-size:15px;line-height:22px;color:#183d60;">{{MaterialPackage}} / {{MaterialEquipmentNumber}}</strong></td><td class="email-column" width="50%" valign="top" style="padding:10px;border-bottom:1px solid #c8d9fa;word-wrap:break-word;overflow-wrap:anywhere;"><span style="font-size:12px;line-height:18px;color:#527596;">Fournisseur</span><br><strong style="font-size:15px;line-height:22px;color:#183d60;">{{MaterialVendor}}</strong></td></tr>
-<tr><td class="email-column" width="50%" valign="top" style="padding:10px;border-bottom:1px solid #c8d9fa;word-wrap:break-word;overflow-wrap:anywhere;"><span style="font-size:12px;line-height:18px;color:#527596;">Fabricant de la pi&egrave;ce</span><br><strong style="font-size:15px;line-height:22px;color:#183d60;">{{MaterialPartType}}</strong></td><td class="email-column" width="50%" valign="top" style="padding:10px;border-bottom:1px solid #c8d9fa;word-wrap:break-word;overflow-wrap:anywhere;"><span style="font-size:12px;line-height:18px;color:#527596;">Num&eacute;ro de pi&egrave;ce</span><br><strong style="font-size:15px;line-height:22px;color:#183d60;">{{MaterialPartNumber}}</strong></td></tr>
-<tr><td class="email-column" width="50%" valign="top" style="padding:10px;border-bottom:1px solid #c8d9fa;word-wrap:break-word;overflow-wrap:anywhere;"><span style="font-size:12px;line-height:18px;color:#527596;">Source de tarification</span><br><strong style="font-size:15px;line-height:22px;color:#183d60;">{{MaterialPricingSource}}</strong></td><td class="email-column" width="50%" valign="top" style="padding:10px;border-bottom:1px solid #c8d9fa;word-wrap:break-word;overflow-wrap:anywhere;"><span style="font-size:12px;line-height:18px;color:#527596;">Quantit&eacute; / unit&eacute;</span><br><strong style="font-size:15px;line-height:22px;color:#183d60;">{{MaterialQuantity}} / {{MaterialUom}}</strong></td></tr>
-<tr><td class="email-column" width="50%" valign="top" style="padding:10px;border-bottom:1px solid #c8d9fa;word-wrap:break-word;overflow-wrap:anywhere;"><span style="font-size:12px;line-height:18px;color:#527596;">Co&ucirc;t unitaire</span><br><strong style="font-size:15px;line-height:22px;color:#183d60;">{{MaterialUnitCost}}</strong></td><td class="email-column" width="50%" valign="top" style="padding:10px;border-bottom:1px solid #c8d9fa;word-wrap:break-word;overflow-wrap:anywhere;"><span style="font-size:12px;line-height:18px;color:#527596;">Prix unitaire VK13 (catalogue)</span><br><strong style="font-size:15px;line-height:22px;color:#183d60;">{{MaterialVk13UnitPrice}}</strong></td></tr>
-<tr><td class="email-column" width="50%" valign="top" style="padding:10px;border-bottom:1px solid #c8d9fa;word-wrap:break-word;overflow-wrap:anywhere;"><span style="font-size:12px;line-height:18px;color:#527596;">Prix de vente unitaire effectif</span><br><strong style="font-size:15px;line-height:22px;color:#183d60;">{{MaterialSellingPrice}}</strong></td><td class="email-column" width="50%" valign="top" style="padding:10px;border-bottom:1px solid #c8d9fa;word-wrap:break-word;overflow-wrap:anywhere;"><span style="font-size:12px;line-height:18px;color:#527596;">Majoration KONE</span><br><strong style="font-size:15px;line-height:22px;color:#183d60;">{{MaterialMarkupPercent}}</strong></td></tr>
-<tr><td class="email-column" width="50%" valign="top" style="padding:10px;border-bottom:1px solid #c8d9fa;word-wrap:break-word;overflow-wrap:anywhere;"><span style="font-size:12px;line-height:18px;color:#527596;">Co&ucirc;t de la ligne (avant taxe / fret)</span><br><strong style="font-size:15px;line-height:22px;color:#183d60;">{{MaterialLineCost}}</strong></td><td class="email-column" width="50%"></td></tr></table>
-              </div>
-              <!-- END repeat material -->
+              <table width="100%" cellpadding="4" cellspacing="0" style="width:100%;border-collapse:collapse;table-layout:fixed;font-size:13px;line-height:17px;word-wrap:break-word;overflow-wrap:anywhere;">
+                <thead><tr bgcolor="#e7f0ff" align="left" valign="top">
+                  <th scope="col">Pi&egrave;ce / fournisseur</th>
+                  <th scope="col">Forfait / &eacute;quipement</th>
+                  <th scope="col">Quantit&eacute; / co&ucirc;t</th>
+                  <th scope="col">Prix unitaires</th>
+                </tr></thead>
+                <tbody>
+                  <!-- BEGIN repeat material -->
+                  <tr valign="top">
+                    <td style="border-bottom:1px solid #c8d9fa;"><strong>{{MaterialDescription}}</strong><br>{{MaterialPartType}} &middot; {{MaterialPartNumber}}<br>Fournisseur: {{MaterialVendor}}</td>
+                    <td style="border-bottom:1px solid #c8d9fa;">{{MaterialPackage}} / {{MaterialEquipmentNumber}}</td>
+                    <td style="border-bottom:1px solid #c8d9fa;">{{MaterialQuantity}} {{MaterialUom}}<br>Co&ucirc;t unitaire: {{MaterialUnitCost}}<br>Ligne avant taxe/fret: <strong>{{MaterialLineCost}}</strong></td>
+                    <td style="border-bottom:1px solid #c8d9fa;">{{MaterialPricingSource}}<br>VK13: {{MaterialVk13UnitPrice}}<br>Prix de vente effectif: {{MaterialSellingPrice}}<br>Majoration KONE: {{MaterialMarkupPercent}}</td>
+                  </tr>
+                  <!-- END repeat material -->
+                </tbody>
+              </table>
               <h2 style="margin:26px 0 12px;padding:12px 16px;background-color:#e7f0ff;border-left:5px solid #1450f5;color:#081b52;font-size:19px;line-height:26px;">Donn&eacute;es de co&ucirc;t et de tarification</h2>
               <div style="padding:14px;background-color:#f4f7fb;font-size:14px;line-height:24px;word-wrap:break-word;overflow-wrap:anywhere;">
                 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;table-layout:fixed;"><tr><td class="email-column" width="50%" valign="top" style="padding:10px;border-bottom:1px solid #c8d9fa;word-wrap:break-word;overflow-wrap:anywhere;"><span style="font-size:12px;line-height:18px;color:#527596;">Cat&eacute;gorie de temps</span><br><strong style="font-size:15px;line-height:22px;color:#183d60;">{{TimeCategory}}</strong></td><td class="email-column" width="50%" valign="top" style="padding:10px;border-bottom:1px solid #c8d9fa;word-wrap:break-word;overflow-wrap:anywhere;"><span style="font-size:12px;line-height:18px;color:#527596;">Heures suppl&eacute;mentaires</span><br><strong style="font-size:15px;line-height:22px;color:#183d60;">{{AdditionalLaborHours}}</strong></td></tr>
@@ -171,7 +204,6 @@
 <tr><td class="email-column" width="50%" valign="top" style="padding:10px;border-bottom:1px solid #c8d9fa;word-wrap:break-word;overflow-wrap:anywhere;"><span style="font-size:12px;line-height:18px;color:#527596;">Prix de vente sugg&eacute;r&eacute;</span><br><strong style="font-size:15px;line-height:22px;color:#183d60;">{{SuggestedSellingPrice}}</strong></td><td class="email-column" width="50%" valign="top" style="padding:10px;border-bottom:1px solid #c8d9fa;word-wrap:break-word;overflow-wrap:anywhere;"><span style="font-size:12px;line-height:18px;color:#527596;">Prix sugg&eacute;r&eacute; avec pi&egrave;ces KONE</span><br><strong style="font-size:15px;line-height:22px;color:#183d60;">{{SuggestedPriceWithKoneMaterial}}</strong></td></tr>
 <tr><td class="email-column" width="50%" valign="top" style="padding:10px;border-bottom:1px solid #c8d9fa;word-wrap:break-word;overflow-wrap:anywhere;"><span style="font-size:12px;line-height:18px;color:#527596;">CMII cible de base</span><br><strong style="font-size:15px;line-height:22px;color:#183d60;">{{BaseTargetCmii}}</strong></td><td class="email-column" width="50%" valign="top" style="padding:10px;border-bottom:1px solid #c8d9fa;word-wrap:break-word;overflow-wrap:anywhere;"><span style="font-size:12px;line-height:18px;color:#527596;">CMII recommand&eacute;</span><br><strong style="font-size:15px;line-height:22px;color:#183d60;">{{RecommendedCmii}}</strong></td></tr>
 <tr><td class="email-column" width="50%" valign="top" style="padding:10px;border-bottom:1px solid #c8d9fa;word-wrap:break-word;overflow-wrap:anywhere;"><span style="font-size:12px;line-height:18px;color:#527596;">CMII r&eacute;el</span><br><strong style="font-size:15px;line-height:22px;color:#183d60;">{{ActualCmii}}</strong></td><td class="email-column" width="50%" valign="top" style="padding:10px;border-bottom:1px solid #c8d9fa;word-wrap:break-word;overflow-wrap:anywhere;"><span style="font-size:12px;line-height:18px;color:#527596;">&Eacute;cart de CMII</span><br><strong style="font-size:15px;line-height:22px;color:#183d60;">{{CmiiVariance}}</strong></td></tr>
-<tr><td class="email-column" width="50%" valign="top" style="padding:10px;border-bottom:1px solid #c8d9fa;word-wrap:break-word;overflow-wrap:anywhere;"><span style="font-size:12px;line-height:18px;color:#527596;">Prime AM</span><br><strong style="font-size:15px;line-height:22px;color:#183d60;">{{AmIncentive}}</strong></td><td class="email-column" width="50%" valign="top" style="padding:10px;border-bottom:1px solid #c8d9fa;word-wrap:break-word;overflow-wrap:anywhere;"><span style="font-size:12px;line-height:18px;color:#527596;">Prime BD</span><br><strong style="font-size:15px;line-height:22px;color:#183d60;">{{BdIncentive}}</strong></td></tr>
 <tr><td class="email-column" width="50%" valign="top" style="padding:10px;border-bottom:1px solid #c8d9fa;word-wrap:break-word;overflow-wrap:anywhere;"><span style="font-size:12px;line-height:18px;color:#527596;">Version / date du calcul</span><br><strong style="font-size:15px;line-height:22px;color:#183d60;">{{CalculationVersion}} / {{CalculatedOn}}</strong></td><td class="email-column" width="50%"></td></tr></table>
               </div>
               <p style="margin:8px 0 0;font-size:12px;line-height:18px;color:#526477;">R&eacute;sultats enregistr&eacute;s du serveur, sans recalcul dans le courriel. La taxe et le fret sont d&eacute;j&agrave; inclus dans leurs composantes de co&ucirc;t : ne pas les ajouter de nouveau. Les aper&ccedil;us des forfaits et la saisie de sous-traitance ne sont pas des totaux enregistr&eacute;s suppl&eacute;mentaires.</p>

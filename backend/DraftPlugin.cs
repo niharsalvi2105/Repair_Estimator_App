@@ -352,6 +352,8 @@ namespace RepairEstimator.Drafts
         static void Save(IOrganizationService service, Guid user, Draft input, Guid id)
         {
             if (input.fields == null || input.equipment == null || input.packages == null) Fail("Incomplete draft payload.");
+            if (string.IsNullOrWhiteSpace(input.jobTypeId)) Fail("Job type is required.");
+            if (!Guid.TryParse(input.jobTypeId, out var jobTypeId) || jobTypeId == Guid.Empty) Fail("Select a valid Job type.");
             if (input.equipment.Count < 1) Fail("Select at least one equipment unit.");
             if (input.packages.Count < 1) Fail("Select at least one package.");
             if (input.equipment.Any(x => x == null) || input.packages.Any(x => x == null) || input.fields.Any(x => x == null))
@@ -363,6 +365,17 @@ namespace RepairEstimator.Drafts
             input.laborLines = input.laborLines ?? new List<LaborInput>();
             input.materialLines = input.materialLines ?? new List<MaterialInput>();
             if (input.laborLines.Any(x => x == null) || input.materialLines.Any(x => x == null)) Fail("Invalid custom line.");
+            foreach (var line in input.laborLines)
+                if (line.hours > 0 && line.hours <= 100000)
+                    line.hours = decimal.Round(line.hours, 2, MidpointRounding.AwayFromZero);
+            static decimal RoundMaterialAmount(decimal value) =>
+                value > 0 && value <= 1000000000m ? decimal.Round(value, 10, MidpointRounding.AwayFromZero) : value;
+            foreach (var line in input.materialLines)
+            {
+                line.unitCost = RoundMaterialAmount(line.unitCost);
+                if (line.unitCostOverride.HasValue) line.unitCostOverride = RoundMaterialAmount(line.unitCostOverride.Value);
+                if (line.sellingPrice.HasValue) line.sellingPrice = RoundMaterialAmount(line.sellingPrice.Value);
+            }
             if (input.packages.Count + input.equipment.Count + input.laborLines.Count + input.materialLines.Count > MaxChildOperations)
                 Fail("Draft exceeds the technical processing budget. Split this request into smaller estimates.");
             if (input.equipment.Select(x => x.number?.Trim().ToUpperInvariant()).Distinct().Count() != input.equipment.Count)
@@ -376,8 +389,11 @@ namespace RepairEstimator.Drafts
                     input.equipment.Select(e => e.number));
                 RepairEstimator.Shared.PackageEquipmentSnapshot.Write(package.equipmentNumbers);
             }
+
             if (input.materialLines.Any(m => m.pricingSource != null && !(m.pricingSource == "manual" && m.partType == "kone")))
-                PackageMaterialPricing.RequireSchema(service);
+                PackageMaterialPricing.RequireSchema(service, input.materialLines.Any(m =>
+                    m.pricingSource == "manual" && m.partType == "non-kone" &&
+                    (m.sellingPrice.HasValue || decimal.Round(m.unitCost, 2) != m.unitCost)));
             var branch = service.Retrieve("re_branch", Guid.Parse(input.branchId),
                 new ColumnSet("re_country", "re_currency", "re_market", "re_branchnumber", "statecode"));
             Active(branch);
@@ -409,7 +425,7 @@ namespace RepairEstimator.Drafts
             header["re_buildingprovincestate"] = province.ToEntityReference();
             header["transactioncurrencyid"] = currency;
             header["re_equipmenttype"] = Reference(service, "re_equipmenttype", input.equipmentTypeId);
-            header["re_jobtype"] = string.IsNullOrEmpty(input.jobTypeId) ? null : Reference(service, "re_jobtype", input.jobTypeId);
+            header["re_jobtype"] = Reference(service, "re_jobtype", jobTypeId.ToString());
             header["re_market"] = new OptionSetValue(input.market);
             header["re_numberofequipment"] = input.equipment.Count;
             header["re_estimatepath"] = new OptionSetValue(126110000);
@@ -866,8 +882,8 @@ namespace RepairEstimator.Drafts
                 if (
                     (line.pricingSource != "package" && string.IsNullOrEmpty(line.catalogPartId) &&
                         !(line.pricingSource == "manual" && line.partType == "kone") &&
-                        (line.unitCost <= 0 || line.unitCost > 1000000000 || decimal.Round(line.unitCost, 2) != line.unitCost)))
-                    Fail("Invalid material quantity or unit cost (two decimals required).");
+                        (line.unitCost <= 0 || line.unitCost > 1000000000 || decimal.Round(line.unitCost, 10) != line.unitCost)))
+                    Fail("Invalid material quantity or unit cost (maximum ten decimals).");
                 var row = new Entity(Material, previous?.Id ?? Guid.NewGuid());
                 var manualKone = line.pricingSource == "manual" && line.partType == "kone";
                 if (!string.IsNullOrEmpty(line.catalogPartId) || manualKone) row[PackageMaterialPricing.Mode] = null;

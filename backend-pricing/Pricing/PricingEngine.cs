@@ -10,7 +10,7 @@ namespace RepairEstimator.Plugins.Pricing
     /// </summary>
     public static class PricingEngine
     {
-        public const string Version = "2026.14";
+        public const string Version = "2026.15";
 
         public static PricingResult Calculate(EstimateInput i)
         {
@@ -18,6 +18,9 @@ namespace RepairEstimator.Plugins.Pricing
             var catalogNonKone = i.MaterialLines.Where(m => m.IsKone == false && m.UsesCatalogSellingPrice).ToList();
             if (catalogNonKone.Any(m => m.IsPackageReference || !m.UnitSellingPrice.HasValue ||
                 m.UnitSellingPrice <= 0 || m.UnitSellingPrice > 1000000000m))
+                throw new PricingException("RE-111", "PRICING_INPUT_INVALID");
+            if (i.MaterialLines.Any(m => m.IsKone == false && m.HasSellingPriceOverride &&
+                (!m.UnitSellingPrice.HasValue || m.UnitSellingPrice <= 0 || m.UnitSellingPrice > 1000000000m)))
                 throw new PricingException("RE-111", "PRICING_INPUT_INVALID");
             var packageKone = i.Packages.Where(x => x.PackagePricedKone).ToList();
             if (packageKone.Any(x => !x.IsCustom || !x.MaterialBeforeMarkup.HasValue || x.MaterialBeforeMarkup < 0) ||
@@ -110,15 +113,21 @@ namespace RepairEstimator.Plugins.Pricing
                 decimal rec = r.RecommendedCmii.Value;
                 var nonKoneCost = i.IsCustomPath ? R2(i.MaterialLines.Where(m => !IsKoneMaterial(m)).Sum(m => m.Quantity * m.UnitCost *
                     (1m + (m.TaxApplicable ? i.UseTaxPct : 0m) + (m.FreightApplicable ? i.FreightPct : 0m)))) : 0m;
+                var unpricedNonKoneCost = i.IsCustomPath ? R2(i.MaterialLines.Where(m => !IsKoneMaterial(m) && !m.HasSellingPriceOverride)
+                    .Sum(m => m.Quantity * m.UnitCost * (1m + (m.TaxApplicable ? i.UseTaxPct : 0m) +
+                        (m.FreightApplicable ? i.FreightPct : 0m)))) : 0m;
                 decimal materialMarginFloor = 0m;
-                if (nonKoneCost > 0m)
+                if (unpricedNonKoneCost > 0m)
                 {
                     materialMarginFloor = p.Get(ParamCode.MaterialMarginFloor);
                     if (materialMarginFloor < 0m || materialMarginFloor >= 1m)
                         throw new PricingException("RE-111", "MARGIN_INVALID");
                 }
-                var nonKoneSelling = nonKoneCost > 0m
-                    ? nonKoneCost / (1m - Math.Max(materialMarginFloor, rec)) : 0m;
+                var nonKoneSelling = (unpricedNonKoneCost > 0m
+                    ? unpricedNonKoneCost / (1m - Math.Max(materialMarginFloor, rec)) : 0m) +
+                    (i.IsCustomPath ? i.MaterialLines.Where(m => !IsKoneMaterial(m) && m.HasSellingPriceOverride)
+                        .Sum(m => m.Quantity * m.UnitSellingPrice.Value *
+                            (1m + (m.TaxApplicable ? i.UseTaxPct : 0m) + (m.FreightApplicable ? i.FreightPct : 0m))) : 0m);
                 r.SuggestedPrice = R2((r.TotalTrueCost - nonKoneCost) / (1m - rec) + nonKoneSelling);
                 if (i.IsCustomPath && (i.KoneSparesSalesPrice > 0m || itemizedKone.Count > 0 || packageKone.Count > 0))
                 {

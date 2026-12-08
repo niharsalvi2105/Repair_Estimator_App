@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import ExcelJS from 'exceljs'
+import { roundDecimal } from '../src/data/decimalRounding.ts'
 import {
   CUSTOM_COST_EXCEL_HEADERS,
   MAX_CUSTOM_COST_EXCEL_BYTES,
@@ -10,6 +11,19 @@ import {
 
 const equipment = ['00001234', 'UNIT-7']
 const packageId = 'custom-package'
+
+test('decimal rounding matches midpoint-away-from-zero for hours and precise amounts', () => {
+  for (const [value, places, expected] of [
+    [15.125, 2, 15.13], [1.005, 2, 1.01], [-1.005, 2, -1.01],
+    ['1.23456789015', 10, 1.2345678902], ['-1.23456789015', 10, -1.2345678902],
+    ['5e-11', 10, 0.0000000001], ['4.9e-11', 10, 0],
+    ['1.5e2', 0, 150], [1e-300, 10, 0], ['1e-1000000000', 10, 0],
+    ['1000000000.00000000000', 10, 1000000000],
+  ]) assert.equal(roundDecimal(value, places), expected)
+  for (const value of ['', ' ', '0x10'])
+    assert.throws(() => roundDecimal(value, 2), TypeError)
+  assert.throws(() => roundDecimal(1, -1), RangeError)
+})
 
 async function workbookBytes(sheets) {
   const workbook = new ExcelJS.Workbook()
@@ -85,12 +99,15 @@ test('material template roundtrips manual rows and leaves KONE pricing to catalo
   const workbook = new ExcelJS.Workbook()
   await workbook.xlsx.load(template)
   assert.equal(workbook.worksheets[0].name, 'Materials')
-  assert.deepEqual(workbook.worksheets[0].getRow(1).values.slice(1), [...CUSTOM_COST_EXCEL_HEADERS.material])
-  assert.equal(workbook.worksheets[0].getCell('H1').value, 'Unit Sell Price')
+  assert.deepEqual(workbook.worksheets[0].getRow(1).values.slice(1), [
+    'Equipment Number', 'Material Description', 'Description spacer 1', 'Description spacer 2',
+    'Vendor Name', 'Part Mfg', 'Part #', 'Quantity', 'Unit Cost', 'Source Total Cost (not imported)', 'Unit Sell Price',
+  ])
+  assert.equal(workbook.worksheets[0].getCell('K1').value, 'Unit Sell Price')
   assert.equal(workbook.worksheets[0].getCell('A2').value, null)
   assert.equal(workbook.worksheets[1].getCell('A12').value, 'EXAMPLE-ONLY-001')
-  workbook.worksheets[0].addRow(['00001234', 'Pump', 'Acme', 'Non-KONE', 'PN-01', 2, 12.35])
-  workbook.worksheets[0].addRow(['UNIT-7', '', '', 'kOnE', '00042', 1])
+  workbook.worksheets[0].addRow(['00001234', 'Pump', '', '', 'Acme', 'Non-KONE', 'PN-01', 2, 12.35, 24.7, 18])
+  workbook.worksheets[0].addRow(['UNIT-7', '', '', '', '', 'kOnE', '00042', 1])
   const lines = await readCustomCostExcel(
     new Uint8Array(await workbook.xlsx.writeBuffer()).buffer, 'material', 'en', packageId, equipment, 2,
   )
@@ -105,6 +122,35 @@ test('material template roundtrips manual rows and leaves KONE pricing to catalo
     { packageId, equipmentNumber: 'UNIT-7', description: '', vendor: '', part: '00042',
       quantity: 1, unitCost: 0, partType: 'kone', pricingSource: undefined, catalogPartId: undefined, refreshPart: undefined },
   ])
+  assert.equal(lines[0].sellingPrice, 18)
+})
+
+test('pasted source columns retain vendor and manufacturer, ignore total and round cost', async () => {
+  const workbook = new ExcelJS.Workbook()
+  await workbook.xlsx.load(await customCostExcelTemplate('material', equipment))
+  const sheet = workbook.worksheets[0]
+  sheet.addRow(['UNIT-7', 'Bearing', '', '', 'Supplier', 'Non-KONE', 'P-1', 3, 166.66666666666666, 500])
+  const parse = async () => readCustomCostExcel(new Uint8Array(await workbook.xlsx.writeBuffer()).buffer,
+    'material', 'en', packageId, equipment, 10)
+  const [line] = await parse()
+  assert.equal(line.vendor, 'Supplier')
+  assert.equal(line.partType, 'non-kone')
+  assert.equal(line.unitCost, 166.6666666667)
+  assert.equal(line.sellingPrice, undefined)
+  sheet.getCell('C2').value = 'unexpected'
+  await assert.rejects(parse, /spacer columns must be blank/)
+})
+
+test('imported costs reject values outside bounds even when decimal text rounds to the limit', async () => {
+  for (const cost of ['1000000000.00000000001', '0.00000000001', 'not-a-number']) {
+    await assert.rejects(async () => readCustomCostExcel(
+      await materialBook([['UNIT-7', 'Bearing', '', 'Non-KONE', 'P-1', 1, cost]]),
+      'material', 'en', packageId, equipment, 10), /Unit Cost/)
+  }
+  const [midpoint] = await readCustomCostExcel(
+    await materialBook([['UNIT-7', 'Bearing', '', 'Non-KONE', 'P-1', 1, '1.23456789015']]),
+    'material', 'en', packageId, equipment, 10)
+  assert.equal(midpoint.unitCost, 1.2345678902)
 })
 
 test('KONE workbook amounts are optional independent overrides and old workbooks still accept zero cost', async () => {
@@ -132,8 +178,6 @@ test('materials require correct manufacturer, complete manual details and safe n
     ['UNIT-7', 'Description', 'Vendor', 'Non-KONE', 'P-1', 100001, 2],
     ['UNIT-7', 'Description', 'Vendor', 'Non-KONE', 'P-1', 1, 0],
     ['UNIT-7', 'Description', 'Vendor', 'Non-KONE', 'P-1', 1, '0'],
-    ['UNIT-7', 'Description', 'Vendor', 'Non-KONE', 'P-1', 1, 2.345],
-    ['UNIT-7', 'Description', 'Vendor', 'Non-KONE', 'P-1', 1, 1.000000001],
     ['UNIT-7', '', '', 'KONE', 'P-1', 1, 0],
     ['UNIT-7', '', '', 'KONE', 'P-1', 1, 0.00000000001],
     ['UNIT-7', '', '', 'KONE', 'P-1', 0, 0],
@@ -156,13 +200,13 @@ test('materials require correct manufacturer, complete manual details and safe n
   assert.equal(formattedPart[0].unitCost, 1.15)
 })
 
-test('rejects invalid sell prices, manual Non-KONE sell prices and untrusted catalog columns', async () => {
-  for (const price of [0, -1, 1000000001, 1.00000000001, { formula: '1+1', result: 2 }]) {
+test('rejects invalid sell prices and untrusted catalog columns while accepting manual Non-KONE price', async () => {
+  for (const price of [0, -1, 1000000001, 0.00000000001, { formula: '1+1', result: 2 }]) {
     const bytes = await materialBook([['UNIT-7', '', '', 'KONE', 'P-1', 1, '', price]])
     await assert.rejects(() => readCustomCostExcel(bytes, 'material', 'fr', packageId, equipment, 10), /Ligne 2/)
   }
   const manual = await materialBook([['UNIT-7', 'Bearing', '', 'Non-KONE', 'P-1', 1, 2, 3]])
-  await assert.rejects(() => readCustomCostExcel(manual, 'material', 'en', packageId, equipment, 10), /leave Unit Sell Price blank/)
+  assert.equal((await readCustomCostExcel(manual, 'material', 'en', packageId, equipment, 10))[0].sellingPrice, 3)
   for (const header of ['MD04 Unit Cost', 'VK13 Unit Price']) {
     const bytes = await workbookBytes([{ name: 'Materials', headers: [...CUSTOM_COST_EXCEL_HEADERS.material, header] }])
     await assert.rejects(() => readCustomCostExcel(bytes, 'material', 'en', packageId, equipment, 10), /Unexpected column/)
@@ -212,7 +256,7 @@ test('rejects formulas, hyperlinks, dates, errors, empty/corrupt workbooks and o
 })
 
 test('hours, row limits and French diagnostics are checked atomically', async () => {
-  for (const invalid of [-1, 100000.01, 100001, 'one', 1.234]) {
+  for (const invalid of [-1, 100000.01, 100001, '100000.000000000001', 'one', 0.001]) {
     await assert.rejects(async () => readCustomCostExcel(
       await laborBook([['UNIT-7', invalid, 0, 0, 0, 0, 0]]), 'labor', 'en', packageId, equipment, 10,
     ), /Row 2/)
@@ -224,4 +268,23 @@ test('hours, row limits and French diagnostics are checked atomically', async ()
   await assert.rejects(async () => readCustomCostExcel(
     await laborBook([['UNIT-7', 1, 1, 0, 0, 0, 0]]), 'labor', 'fr', packageId, equipment, 1,
   ), /limite de lignes/)
+})
+
+test('labor import rounds supplied three-decimal hours to cents and never silently drops positive hours', async () => {
+  const rows = await readCustomCostExcel(await laborBook([
+    ['UNIT-7', 15.125, 25.207, '11.5', '19.167', 0, ''],
+  ]), 'labor', 'en', packageId, equipment, 10)
+  assert.deepEqual(rows.map(row => row.hours), [15.13, 25.21, 11.5, 19.17])
+  for (const tiny of [0.001, `0.${'0'.repeat(400)}1`])
+    await assert.rejects(async () => readCustomCostExcel(
+      await laborBook([['UNIT-7', 2, tiny, 0, 0, 0, 0]]),
+      'labor', 'en', packageId, equipment, 10), /rounds to zero/)
+})
+
+test('selling price imports round more than ten decimals with midpoint away from zero', async () => {
+  const rows = await readCustomCostExcel(await materialBook([
+    ['UNIT-7', 'Bearing', '', 'Non-KONE', 'P-1', 1, 2, '1.23456789015'],
+    ['UNIT-7', '', '', 'KONE', 'P-2', 1, '', 166.66666666666666],
+  ]), 'material', 'en', packageId, equipment, 10)
+  assert.deepEqual(rows.map(row => row.sellingPrice), [1.2345678902, 166.6666666667])
 })

@@ -159,7 +159,8 @@ export function parseDraft(value: unknown): DraftRecord {
       ((line.partType === 'kone' ? line.markupPercent !== 10 : line.markupPercent != null) ||
        !line.description.trim() || !((line.sellingPrice ?? line.unitPrice ?? 0) > 0))) ||
     (line.unitPrice != null && (!Number.isFinite(line.unitPrice) || line.unitPrice < 0 || line.unitPrice > 1000000000)) ||
-    (line.sellingPrice != null && ((!line.catalogPartId && !isUnlistedKone(line)) ||
+    (line.sellingPrice != null && ((!line.catalogPartId && !isUnlistedKone(line) &&
+      !(line.partType === 'non-kone' && line.pricingSource !== 'package')) ||
       !Number.isFinite(line.sellingPrice) || line.sellingPrice <= 0 || line.sellingPrice > 1000000000 ||
       Number(line.sellingPrice.toFixed(10)) !== line.sellingPrice)) ||
     (line.partType === 'kone' && line.pricingSource == null &&

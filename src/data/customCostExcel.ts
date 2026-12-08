@@ -1,6 +1,7 @@
 import type { Cell, Worksheet } from 'exceljs'
 import type { DraftLabor, DraftMaterial } from './draftContract'
 import { validCatalogUnitAmount } from './customMaterialCosts.ts'
+import { roundDecimal } from './decimalRounding.ts'
 
 export type CustomCostKind = 'labor' | 'material'
 
@@ -8,6 +9,10 @@ export const CUSTOM_COST_EXCEL_HEADERS: Record<CustomCostKind, readonly string[]
   labor: ['Equipment Number', 'Mechanic ST', 'Mechanic DT', 'Helper ST', 'Helper DT', 'Adjuster ST', 'Adjuster DT'],
   material: ['Equipment Number', 'Material Description', 'Vendor Name', 'Part Mfg', 'Part #', 'Quantity', 'Unit Cost', 'Unit Sell Price'],
 }
+const MATERIAL_COPY_HEADERS = [
+  'Equipment Number', 'Material Description', 'Description spacer 1', 'Description spacer 2',
+  'Vendor Name', 'Part Mfg', 'Part #', 'Quantity', 'Unit Cost', 'Source Total Cost (not imported)', 'Unit Sell Price',
+] as const
 export const MAX_CUSTOM_COST_EXCEL_BYTES = 5 * 1024 * 1024
 
 type Language = 'en' | 'fr'
@@ -39,28 +44,26 @@ function equipmentNumber(cell: Cell, language: Language, row: number, label = 'E
 
 function numberValue(value: string, language: Language, row: number, label: string, max: number, required: boolean): number {
   if (!value && !required) return 0
-  if (!/^\d+(?:\.\d{1,2})?$/.test(value))
-    return fail(language, `Row ${row}: ${label} must be a number with at most two decimal places.`,
-      `Ligne ${row} : ${label} doit être un nombre avec au plus deux décimales.`)
+  if (!/^\d+(?:\.\d+)?$/.test(value))
+    return fail(language, `Row ${row}: ${label} must be a nonnegative number.`,
+      `Ligne ${row} : ${label} doit être un nombre positif ou nul.`)
   const number = Number(value)
-  if (!Number.isFinite(number) || number < 0 || number > max)
+  const [whole, fraction = ''] = value.split('.')
+  if (!Number.isFinite(number) || number < 0 || number > max ||
+    (Number(whole) === max && /[1-9]/.test(fraction)))
     return fail(language, `Row ${row}: ${label} must be from 0 to ${max}.`,
       `Ligne ${row} : ${label} doit être compris entre 0 et ${max}.`)
   if (required && number === 0)
     return fail(language, `Row ${row}: ${label} must be greater than 0.`,
       `Ligne ${row} : ${label} doit être supérieur à 0.`)
-  return number
+  return roundDecimal(value, 2)
 }
 
 function decimalCellValue(cell: Cell, language: Language, row: number, label: string, max: number, required: boolean): number {
   const value = cellText(cell, language, row)
   if (typeof cell.value === 'number') {
     const number = cell.value
-    const scaled = number * 100
-    const rounded = Math.round(scaled) / 100
-    if (!Number.isFinite(number) || Math.abs(scaled - Math.round(scaled)) > Number.EPSILON * Math.max(1, Math.abs(scaled)) * 2)
-      return fail(language, `Row ${row}: ${label} must have at most two decimal places.`,
-        `Ligne ${row} : ${label} doit avoir au plus deux décimales.`)
+    const rounded = roundDecimal(number, 2)
     if (number < 0 || number > max)
       return fail(language, `Row ${row}: ${label} must be from 0 to ${max}.`,
         `Ligne ${row} : ${label} doit être compris entre 0 et ${max}.`)
@@ -84,14 +87,29 @@ function quantityValue(cell: Cell, language: Language, row: number): number {
   return quantity
 }
 
-function catalogAmountOverride(cell: Cell, language: Language, row: number, label: string, legacyZero = false): number | undefined {
+function importedAmount(cell: Cell, language: Language, row: number, required: boolean, legacyZero = false, label = 'Unit Cost'): number | undefined {
   const text = cellText(cell, language, row).trim()
-  if (!text || (legacyZero && /^0+(?:\.0{1,2})?$/.test(text))) return undefined
-  const amount = typeof cell.value === 'number' ? cell.value : Number(text)
-  if (!validCatalogUnitAmount(amount) || (typeof cell.value === 'string' && !/^\d+(?:\.\d{1,10})?$/.test(text)))
-    fail(language, `Row ${row}: ${label} must be positive, up to 1000000000, with at most ten decimal places.`,
-      `Ligne ${row} : ${label} doit être positif, jusqu’à 1000000000, avec au plus dix décimales.`)
-  return amount
+  if (!text || (legacyZero && /^0+(?:\.0+)?$/.test(text))) {
+    if (!required) return undefined
+    return fail(language, `Row ${row}: ${label} is required.`, `Ligne ${row} : ${label} est requis.`)
+  }
+  if (typeof cell.value !== 'number' && !/^\d+(?:\.\d+)?$/.test(text))
+    return fail(language, `Row ${row}: ${label} must be a positive number.`, `Ligne ${row} : ${label} doit être un nombre positif.`)
+  const amount = Number(text)
+  if (!Number.isFinite(amount) || amount <= 0 || amount > 1000000000)
+    return fail(language, `Row ${row}: ${label} must be positive and no greater than 1000000000.`,
+      `Ligne ${row} : ${label} doit être positif et inférieur ou égal à 1000000000.`)
+  const [whole, fraction = ''] = text.split('.')
+  const exceedsTextLimit = typeof cell.value === 'string' && (BigInt(whole) > 1000000000n ||
+    (BigInt(whole) === 1000000000n && /[1-9]/.test(fraction)))
+  if (exceedsTextLimit)
+    return fail(language, `Row ${row}: ${label} must be positive and no greater than 1000000000.`,
+      `Ligne ${row} : ${label} doit être positif et inférieur ou égal à 1000000000.`)
+  const rounded = roundDecimal(text, 10)
+  if (!validCatalogUnitAmount(rounded))
+    return fail(language, `Row ${row}: ${label} rounds to zero at ten decimal places.`,
+      `Ligne ${row} : ${label} s’arrondit à zéro à dix décimales.`)
+  return rounded
 }
 
 function getHeaderPositions(sheet: Worksheet, kind: CustomCostKind, language: Language): Map<string, number> {
@@ -110,7 +128,7 @@ function getHeaderPositions(sheet: Worksheet, kind: CustomCostKind, language: La
         `Missing column "${header}". Use the ${kind} template.`,
         `Colonne "${header}" manquante. Utilisez le modèle ${kind === 'labor' ? 'de main-d’œuvre' : 'de matériaux'}.`)
   }
-  const allowed = new Set(expected.map((header) => header.toLowerCase()))
+  const allowed = new Set((kind === 'material' ? MATERIAL_COPY_HEADERS : expected).map((header) => header.toLowerCase()))
   for (const header of positions.keys()) {
     if (!allowed.has(header))
       fail(language, `Unexpected column: ${header || '(blank)'}.`,
@@ -125,6 +143,10 @@ function validateDataColumns(sheet: Worksheet, positions: Map<string, number>, l
     if (rowNumber === 1) return
     row.eachCell((cell, column) => {
       cellText(cell, language, rowNumber)
+      if ([positions.get('description spacer 1'), positions.get('description spacer 2')].includes(column) &&
+          cell.value != null && cellText(cell, language, rowNumber).trim())
+        fail(language, `Row ${rowNumber}: description spacer columns must be blank.`,
+          `Ligne ${rowNumber} : les colonnes d’espacement de description doivent être vides.`)
       if (!knownColumns.has(column) && cell.value != null)
         fail(language, `Row ${rowNumber}: data appears under a blank column heading.`,
           `Ligne ${rowNumber} : des données apparaissent sous un en-tête de colonne vide.`)
@@ -158,6 +180,9 @@ function laborRows(sheet: Worksheet, positions: Map<string, number>, language: L
     values.forEach((_, index) => {
       const hours = decimalCellValue(row.getCell(positions.get(roles[index].header)!), language, rowNumber,
         roles[index].header, 100000, false)
+      if (hours === 0 && /[1-9]/.test(values[index]))
+        fail(language, `Row ${rowNumber}: ${roles[index].header} rounds to zero at two decimal places.`,
+          `Ligne ${rowNumber} : ${roles[index].header} s’arrondit à zéro à deux décimales.`)
       if (hours > 0) {
         entries.push({
           id: globalThis.crypto.randomUUID(),
@@ -213,14 +238,9 @@ function materialRows(sheet: Worksheet, positions: Map<string, number>, language
     const quantity = quantityValue(row.getCell(column('quantity')), language, rowNumber)
     const isKone = manufacturer === 'kone'
     const costCell = row.getCell(column('unit cost'))
-    const unitCost = isKone
-      ? catalogAmountOverride(costCell, language, rowNumber, 'Unit Cost', sellPriceColumn === undefined) ?? 0
-      : decimalCellValue(costCell, language, rowNumber, 'Unit Cost', 1_000_000_000, true)
-    if (!isKone && hasSellPrice)
-      fail(language, `Row ${rowNumber}: leave Unit Sell Price blank for manual Non-KONE materials.`,
-        `Ligne ${rowNumber} : laissez Unit Sell Price vide pour les matériaux Non-KONE saisis manuellement.`)
+    const unitCost = importedAmount(costCell, language, rowNumber, !isKone, isKone && sellPriceColumn === undefined) ?? 0
     const sellingPrice = sellPriceCell && hasSellPrice
-      ? catalogAmountOverride(sellPriceCell, language, rowNumber, 'Unit Sell Price')
+      ? importedAmount(sellPriceCell, language, rowNumber, true, false, 'Unit Sell Price')
       : undefined
     if (!isKone && !description)
       fail(language, `Row ${rowNumber}: Non-KONE materials require Material Description.`,
@@ -253,13 +273,13 @@ export async function customCostExcelTemplate(kind: CustomCostKind, equipmentNum
   workbook.creator = 'Repair Estimator'
   workbook.subject = kind === 'labor' ? 'Labor import template' : 'Material import template'
   const sheet = workbook.addWorksheet(kind === 'labor' ? 'Labor' : 'Materials')
-  const headers = CUSTOM_COST_EXCEL_HEADERS[kind]
+  const headers = kind === 'material' ? MATERIAL_COPY_HEADERS : CUSTOM_COST_EXCEL_HEADERS[kind]
   sheet.columns = headers.map((header, index) => ({
     header,
     width: index === 0 ? 23 : kind === 'labor' ? 18 : [1, 2, 3].includes(index) ? 25 : 16,
   }))
   sheet.getColumn(1).numFmt = '@'
-  if (kind === 'material') sheet.getColumn(5).numFmt = '@'
+  if (kind === 'material') sheet.getColumn(7).numFmt = '@'
   sheet.getRow(1).font = { bold: true, color: { argb: 'FFFFFFFF' }, size: 11 }
   sheet.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF174A6E' } }
   sheet.getRow(1).alignment = { vertical: 'middle', wrapText: true }
@@ -271,10 +291,10 @@ export async function customCostExcelTemplate(kind: CustomCostKind, equipmentNum
     if (kind === 'labor') {
       for (let column = 2; column <= headers.length; column++) sheet.getCell(row, column).numFmt = '0.00'
     } else {
-      sheet.getCell(row, 6).numFmt = '0'
-      sheet.getCell(row, 7).numFmt = '0.00########'
-      sheet.getCell(row, 8).numFmt = '0.00########'
-      sheet.getCell(row, 4).dataValidation = { type: 'list', allowBlank: true, formulae: ['"KONE,Non-KONE"'] }
+      sheet.getCell(row, 8).numFmt = '0'
+      sheet.getCell(row, 9).numFmt = '0.00########'
+      sheet.getCell(row, 11).numFmt = '0.00########'
+      sheet.getCell(row, 6).dataValidation = { type: 'list', allowBlank: true, formulae: ['"KONE,Non-KONE"'] }
     }
   }
 
@@ -290,15 +310,16 @@ export async function customCostExcelTemplate(kind: CustomCostKind, equipmentNum
   const guidance = kind === 'labor'
     ? [
       'Enter one equipment number per row, then enter hours in the matching role and shift columns.',
-      'Blank or zero hours are skipped. Positive hours may have up to two decimal places.',
+      'Blank or zero hours are skipped. Hours are rounded to two decimal places; positive values that round to zero must be corrected.',
       'Each positive role/shift value imports as a separate labor line.',
       'Equipment Number must exactly match an item in the selected package; keep leading zeros.',
     ]
     : [
       'Enter one material per row and select KONE or Non-KONE in Part Mfg.',
-      'Non-KONE rows require description, part number, whole-number quantity and positive Unit Cost (up to two decimals). Leave Unit Sell Price blank.',
-      'KONE rows require a catalog part number and whole-number quantity. Leave Unit Cost and Unit Sell Price blank to use catalog defaults.',
-      'To override a KONE amount, enter a positive value in estimate currency, up to 1000000000 and ten decimal places. MD04 and VK13 always come from Dataverse.',
+      'Copy source columns B through J into B through J. The two description spacers must remain blank; Source Total Cost is ignored.',
+      'Enter Unit Sell Price separately in column K. A positive effective selling price is required before saving; valid catalog VK13 may supply the default.',
+      'KONE catalog prices are defaults. For an unlisted KONE part, enter its positive unit cost and selling price before saving.',
+      'Imported unit costs and selling prices are rounded to ten decimals. They must be positive and at most 1000000000.',
       'Equipment Number must exactly match an item in the selected package; keep leading zeros.',
     ]
   guidance.forEach((text, index) => {
@@ -320,7 +341,7 @@ export async function customCostExcelTemplate(kind: CustomCostKind, equipmentNum
   instructions.getRow(11).height = 30
   instructions.getRow(12).values = kind === 'labor'
     ? ['EXAMPLE-ONLY-001', 2, 0, 1.5, 0, 0, 0]
-    : ['EXAMPLE-ONLY-001', 'Illustrative bearing', 'Example Supplier', 'Non-KONE', 'EX-100', 2, 12.5]
+    : ['EXAMPLE-ONLY-001', 'Illustrative bearing', '', '', 'Example Supplier', 'Non-KONE', 'EX-100', 2, 12.5, 25, 20]
   instructions.getRow(12).alignment = { wrapText: true }
   instructions.getRow(12).height = 32
   instructions.mergeCells(14, 1, 14, headers.length)

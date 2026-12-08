@@ -2,6 +2,73 @@
 
 ## 1. Scope and evidence
 
+### CSTM material import and selling prices (2026.15, local source)
+
+The new Materials workbook matches the submitted source layout: Description is
+followed by two blank spacer columns, then Vendor, Part Mfg, Part #, Quantity
+and Unit Cost. A separate Source Total Cost column is ignored; Unit Sell Price
+is a different, editable column. Existing seven/eight-column templates remain
+supported, but their Unit Sell Price column is interpreted as a price: remove
+any Total Cost mistakenly pasted there. Imported unit costs are rounded to ten
+decimal places, with midpoint rounded up; amounts must remain positive and at
+most 1000000000.
+
+Every classified itemized material requires a positive effective Unit Sell
+Price before Save/Calculate/Submit. A valid catalog VK13 supplies the default;
+manual KONE and Non-KONE require an entered price. Incomplete imported rows can
+be completed in the grid. Historical unclassified rows and package-priced
+references retain their existing contract. Only a custom price
+changes the suggested-price formula. VK13 remains a separate read-only
+snapshot and does not by itself replace the Non-KONE margin formula. KONE
+catalog values remain defaults; missing or unusable VK13 is displayed as zero
+until completed. An unmatched KONE part imports as manual only after a successful
+catalog search; missing cost or price must be completed positively before Save.
+Catalog errors and ambiguous matches still block import. Existing locks and
+confirmation-before-replacement remain unchanged.
+
+Labor Excel import now accepts excess precision and rounds hours to two
+decimals, midpoint away from zero (for example 15.125 becomes 15.13).
+Entered hours normalize on blur; Drafts Save enforces the same rule.
+Positive hours rounding to zero are rejected rather than silently omitted.
+Material unit costs and entered unit selling prices round to ten decimals on
+import/blur and Save. Raw values outside the existing bounds remain errors:
+hours up to 100000; material amounts up to 1000000000, positive after rounding.
+Whole-number quantities, currency totals (two decimals), catalog evidence and
+intermediate pricing formulas are unchanged. Focusing/blurring a catalog price
+default does not create a custom override.
+
+Local validation passed: build/lint, 234 Node tests, the Drafts harness, 172
+pricing/integration cases and 17 targeted mocked browser scenarios across
+English/French and phone/desktop layouts. Cases cover the supplied labor-hour
+pattern, entered/imported precision, required manual price, catalog defaults,
+Save retention and completing a historical classified row before saving.
+Expected behavior matched these local checks. These are source/test results,
+not tenant acceptance; unclassified historical rows remain a compatibility
+exception to the new selling-price requirement.
+The frontend and both assemblies are not deployed; production behavior and
+recalculation of existing estimates remain unverified.
+
+### Pricing overview before proposal inputs (local source)
+
+On the Pricing & margin step, the saved Pricing & Margin Overview, including
+Calculate/Recalculate, appears above the Proposal pricing inputs and entered
+selling price. The local cost preview remains below the inputs. The Review
+step, saved values, validation and calculation behavior are unchanged. Local
+build/lint and four browser cases covering layout and recalculation passed;
+this change has not been published or verified in the tenant.
+
+### Required Job Type (local source)
+
+Job Type on the first request step is marked required in English and French.
+Next, Save and Submit highlight and focus the missing field; Calculate requires
+it as well. Existing drafts without a Job Type can still be opened, but must be
+completed before saving, calculating or submitting. Opportunity presets may
+still omit Job Type and then require selection in the request. The coordinated
+Drafts API check and existing `re_repairestimate.re_jobtype` mapping are
+documented in the Dataverse and plugin references. Local frontend build,
+seven focused browser cases, 79 synthetic pipeline cases and the Drafts
+harness passed; these do not establish deployment or tenant behavior.
+
 ### Single optional Tax/Freight pair (pricing 2026.14, local source)
 
 Tax and Freight now appear once on Page 4, Pricing & margin, and are optional.
@@ -206,9 +273,17 @@ selling-price/manual-entry regressions. Browser checks caught and corrected a
 changing accessible select name and duplicate alerts. These local checks do
 not prove tenant rollout or exhaustive catalog enumeration in the published app.
 
+### Compact review-email detail tables (Dev flow updated, ON)
+
+In English and French, equipment, packages, labor and materials each use one four-column table with a shared header and one row per saved record. Related fields share cells so narrow screens do not need a separate column for every price or attribute. Empty lists show a single localized row. All former card fields remain, including the package cost preview; the pricing summary and other sections are unchanged.
+
+With ten synthetic records per section, the four sections together fell from 15,004 to 2,712 px at 1366 px wide in local Chromium, and from about 25,000 to 6,200 px at 320 px wide in both languages. Thirteen local renderer/contract tests and four browser layout cases passed. On 2026-12-07 only the table rendering was patched into the already-running Dev `Send an Email Estimate` flow, preserving its live-only recipient, Cc and package-rate edits. Readback confirmed the update and that the flow is still Started (details in the Dataverse reference). No test email was sent; actual Outlook rendering is unverified.
+
 ### Review-email readability (Dev flow saved, OFF)
 
-The English and French review templates now use the available message width rather than a fixed 640-pixel container. The header, blue section bands, card accents and white-on-deep-blue price tile use the app's blue palette (`#1450f5` and `#0c42d9`); principal colors are inline with table `bgcolor` fallbacks for email clients. Review-inspired cards emphasize estimate, customer, site and opportunity, with entered selling price, saved suggested price, total true cost and pricing state at the top. Customer, request, equipment, package, labor, material, costing and billing details use two-column form-style fields with labels above values instead of long inline label-value lists. Two-column cards stack at narrow widths in email clients that support the media query; table-based markup retains a two-column fallback where it is stripped. Request conditions remain separate, and guidance distinguishes package previews from saved totals and the entered price from an approval or customer quotation. The detailed saved pricing, billing and existing 111 token mappings remain; repeated summary values come from the same saved header fields, not new calculations. No UI inputs, Dataverse fields, recipients, trigger or flow behavior changed.
+The AM and BD incentives were removed from both local review-email templates and from the saved Dev flow's English and French email segments and header mappings. Readback confirmed the changes and that the flow remains Stopped; no test email was sent. Incentive calculation and other outputs were not changed.
+
+The English and French review templates now use the available message width rather than a fixed 640-pixel container. The header, blue section bands, card accents and white-on-deep-blue price tile use the app's blue palette (`#1450f5` and `#0c42d9`); principal colors are inline with table `bgcolor` fallbacks for email clients. Review-inspired cards emphasize estimate, customer, site and opportunity, with entered selling price, saved suggested price, total true cost and pricing state at the top. Customer, request, equipment, package, labor, material, costing and billing details use two-column form-style fields with labels above values instead of long inline label-value lists. Two-column cards stack at narrow widths in email clients that support the media query; table-based markup retains a two-column fallback where it is stripped. Request conditions remain separate, and guidance distinguishes package previews from saved totals and the entered price from an approval or customer quotation. Other detailed saved pricing and billing values remain; repeated summary values come from the same saved header fields, not new calculations. No UI inputs, Dataverse fields, recipients, trigger or flow behavior changed.
 
 The supplied secondary palette is used for the four overview card backgrounds (light blue `#D2F5FF`, sand `#F3EEE6`, green `#AAE1C8`, pink `#FFCDD7`) and the yellow `#FFE141` price-card accent. These are decorative, not status or approval signals; the blue header and price tile remain primary.
 
@@ -366,7 +441,7 @@ In Material Breakdown, select KONE and search by part number. After a successful
 
 Local checks: production build and focused lint/unit tests passed. Mocked English and French browser tests verified the exact-match guard, required-field feedback and Save; the catalog outage, lookup retry and both Excel imports passed regression checks. Live tenant acceptance remains pending.
 
-### Separate catalog and editable estimate amounts (local source, not deployed)
+### Separate catalog and editable estimate amounts (historical; superseded by 2026.15 above)
 
 The Material Breakdown now shows read-only **MD04 Unit Cost** and **VK13 Unit Price** separately from editable **Unit Cost** and **Unit Sell Price** for catalog-matched rows. Catalog columns use the frozen catalog amounts in estimate currency; the existing source-details panel shows the raw source amounts and currency. Usable values prefill the editable inputs; missing or unusable amounts require a positive entry. The app highlights invalid values and verifies saved overrides in the response. Older catalog lines without source-detail snapshots must be reselected before editing Unit Cost. Unlisted Non-KONE and legacy package-priced KONE are unchanged. This source update is not deployed; see the [plugin reference](./plugin.md) for the persistence contract.
 
@@ -1085,7 +1160,7 @@ The current custom UI uses fieldset/card rows, **not the requested new grid-tabl
 
 ### Catalog-specific controls retained for existing/catalog rows
 
-**Manual material entry (local source):** Both KONE and Non-KONE can use unlisted part numbers. For KONE, choose **Use manual entry without catalog**, then enter the part number, description, positive unit cost (two decimals), whole quantity and positive unit selling price (up to ten decimals). VK13 is not applicable on that line; the fixed 10% KONE markup applies to the entered selling price, not to cost. Manual Non-KONE pricing and Excel import rules are unchanged. Local browser coverage verified both manual routes with an unavailable catalog, including that KONE cannot calculate without a selling price. The pricing integration test verified Save/Load, the markup, unchanged true cost when the selling price changes, and the frozen export. The frontend and both plugins must be deployed together; this change has not been published or verified against a live tenant.
+**Manual material entry (local source):** Both KONE and Non-KONE can use unlisted part numbers. Choose **Use manual entry without catalog**, then enter the part number, description, positive unit cost and selling price (both rounded to ten decimals), and whole quantity. VK13 is not applicable on manual lines; the fixed 10% KONE markup applies to the entered selling price, not to cost. Non-KONE uses the custom-price contribution without that markup. Local browser coverage verifies manual entry with an unavailable catalog and required selling prices. Pricing integration covers Save/Load, markup, unchanged true cost when selling price changes, and frozen export. The frontend and both plugins must be deployed together; this change has not been published or verified against a live tenant.
 
 Part classification KONE/Non-KONE, catalog search/toggle/results/Retry, selected catalog unit-price/UOM display, manual non-KONE conversion action and KONE markup input0..100 step0.01 exist in [MaterialPartSelect](../src/MaterialPartSelect.tsx). Catalog lookup depends on valid enabled server configuration. Switching to manual clears catalog snapshot hints as wired; Save revalidates server data.
 
