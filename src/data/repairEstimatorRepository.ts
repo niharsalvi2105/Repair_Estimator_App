@@ -154,6 +154,17 @@ export async function getDraftReferences(): Promise<DraftReferences> {
   }
 }
 
+export async function getTransactionCurrencyCode(id: string): Promise<string> {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id))
+    throw new Error('Invalid Dataverse transaction currency reference.')
+  return measureOperation('transaction-currency-code', async () => {
+    const row = unwrap(await withTimeout(TransactioncurrenciesService.get(id, { select: ['isocurrencycode'] })))
+    if (typeof row.isocurrencycode !== 'string' || !/^[A-Z]{3}$/i.test(row.isocurrencycode))
+      throw new Error('Dataverse returned an invalid transaction currency code.')
+    return row.isocurrencycode.toUpperCase()
+  })
+}
+
 export async function getRequestReferences(): Promise<{
   equipmentTypes: ReferenceOption[]; jobTypes: ReferenceOption[]
 }> {
