@@ -52,7 +52,7 @@ export function CustomCostExcelUpload(props: Props) {
         const parts = rows as DraftMaterial[]
         const resolved = new Map<string, Pick<DraftMaterial, 'catalogPartId' | 'catalogDetails' | 'unitCost' |
           'unitPrice' | 'markupPercent' | 'uom' | 'description' | 'partType' | 'refreshPart'>>()
-        for (const row of parts.filter(p => p.partType === 'kone')) {
+        for (const row of parts.filter(p => p.partType === 'kone' && p.pricingSource !== 'manual')) {
           if (!resolved.has(row.part)) {
             let result = await getPartCatalog(market, row.part)
             let matches = result.parts.filter(part => part.number === row.part)
@@ -136,8 +136,8 @@ export function CustomCostExcelUpload(props: Props) {
       <p>{labor
         ? fr ? 'Numéro d’équipement et six colonnes : Mechanic ST/DT, Helper ST/DT, Adjuster ST/DT. Les heures sont arrondies à deux décimales. Les heures vides ou nulles sont ignorées; taux et totaux calculés par le serveur.'
           : 'Equipment Number plus six hours columns: Mechanic ST/DT, Helper ST/DT, Adjuster ST/DT. Hours are rounded to two decimals. Blank/zero hours are skipped; rates and totals are server-calculated.'
-        : fr ? 'Copiez les colonnes de la source dans le nouveau modèle : les espaces après la description restent vides et Source Total Cost est ignoré. Unit Sell Price positif est obligatoire; VK13 du catalogue peut fournir la valeur par défaut. Les coûts et prix sont arrondis à dix décimales. Les anciens modèles restent acceptés.'
-          : 'Copy the source columns into the new template: the description spacers stay blank and Source Total Cost is ignored. A positive Unit Sell Price is mandatory; catalog VK13 may supply the default. Unit costs and selling prices are rounded to ten decimals. Older templates are still accepted.'}</p>
+        : fr ? 'Copiez les colonnes de la source dans le modèle : les espaces après la description restent vides et Source Total Cost est ignoré. Unit Sell Price positif est obligatoire avant la sauvegarde; VK13 du catalogue peut fournir la valeur par défaut. Les coûts et prix sont arrondis à dix décimales. Pour une pièce KONE non répertoriée, entrez Yes dans Unlisted Part et fournissez une description, Unit Cost et Unit Sell Price. Les anciens modèles restent acceptés.'
+          : 'Copy the source columns into the template: the description spacers stay blank and Source Total Cost is ignored. A positive Unit Sell Price is required before saving; catalog VK13 may supply the default. Unit costs and selling prices are rounded to ten decimals. For an unlisted KONE part, enter Yes in Unlisted Part and provide a description, Unit Cost and Unit Sell Price. Older templates are still accepted.'}</p>
       <p>{fr ? 'Utilisez uniquement les équipements affectés à ce forfait. Conservez les zéros initiaux au format texte. Aucune formule ni aucun total importé.'
         : 'Use only equipment assigned to this package. Keep leading zeros using text format. No formulas or imported totals.'}</p>
     </details>

@@ -12,7 +12,11 @@ materials require a positive entered selling price at Save; catalog rows may
 use a positive saved VK13 default. Historical rows without an override retain
 their cost/margin pricing route when loaded by Pricing. Existing catalog `re_unitpriceprecise` remains VK13,
 separate from the override. Package-priced KONE cannot carry these overrides.
-The Source Total Cost and spacer columns in the Excel template are UI-only.
+The Source Total Cost, spacer and Unlisted Part columns in the Excel template
+are UI-only. Unlisted Part selects the existing manual material representation;
+it adds no Dataverse field or persistence mapping.
+Local Excel unit and mocked English/French browser tests passed for the merged
+template; no tenant write or deployment was performed.
 
 Drafts Save rounds in-range entered `unitCost`, `unitCostOverride` and
 `sellingPrice` to ten decimals before validation/persistence. Custom labor

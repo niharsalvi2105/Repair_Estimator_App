@@ -2481,7 +2481,7 @@ for (const language of ['en', 'fr']) {
     await materialBook.xlsx.readFile(await downloaded.path())
     const bulkHeaders = materialBook.worksheets[0].getRow(1).values.slice(1)
     expect(bulkHeaders).toEqual(['Equipment Number', 'Material Description', 'Description spacer 1', 'Description spacer 2',
-      'Vendor Name', 'Part Mfg', 'Part #', 'Quantity', 'Unit Cost', 'Source Total Cost (not imported)', 'Unit Sell Price'])
+      'Vendor Name', 'Part Mfg', 'Part #', 'Quantity', 'Unit Cost', 'Source Total Cost (not imported)', 'Unit Sell Price', 'Unlisted Part'])
     const invalidOverride = await file(bulkHeaders, [[equipment, '', '', '', '', 'KONE', 'TEST-PART-001', 1, '', '', -1]], 'BadOverride.xlsx')
     await materialPanel.locator('input[type="file"]').setInputFiles(invalidOverride)
     await expect(materialPanel.getByRole('alert')).toContainText('Unit Sell Price')
@@ -2491,7 +2491,7 @@ for (const language of ['en', 'fr']) {
       [[equipment, 'Imported bracket', '', '', 'Synthetic vendor', 'Non-KONE', 'P1', 2, 12.34567890123, 24.69, 20],
         [equipment, '', '', '', '', 'KONE', 'TEST-PART-001', 3, ''],
         [equipment, '', '', '', '', 'KONE', 'TEST-PART-001', 2, 8.12345, '', 50.25],
-        [equipment, 'Unlisted part', '', '', 'KONE', 'KONE', 'NONE-123', 1, 25, 25]], 'Materials.xlsx'))
+        [equipment, 'Unlisted part', '', '', 'KONE', 'KONE', 'NONE-123', 1, 25, 25, 35, 'Yes']], 'Materials.xlsx'))
     await expect(materialPanel.getByRole('status')).toContainText(fr ? '4 lignes' : '4 rows')
     await expect(materialRows.first().getByRole('textbox', { name: 'Description', exact: true })).toHaveValue('Imported bracket')
     const overrideRow = materialRows.nth(2)
@@ -2501,8 +2501,7 @@ for (const language of ['en', 'fr']) {
     await expect(overrideRow.getByRole('textbox', { name: fr ? 'Prix unitaire VK13' : 'VK13 Unit Price', exact: true })).toHaveValue(fr ? '40,376 USD' : '40.376 USD')
     const unlisted = materialRows.nth(3)
     const unlistedPrice = unlisted.getByRole('spinbutton', { name: fr ? 'Prix de vente unitaire' : 'Unit Sell Price', exact: true })
-    await expect(unlistedPrice).toHaveValue('0')
-    await unlistedPrice.fill('35')
+    await expect(unlistedPrice).toHaveValue('35')
     const manualPrice = materialRows.first().getByRole('spinbutton', { name: fr ? 'Prix de vente unitaire' : 'Unit Sell Price', exact: true })
     await manualPrice.fill('')
     await page.locator('.draft-save-action').click()
