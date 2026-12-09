@@ -7,6 +7,7 @@ type Operation =
   | 'equipment-search'
   | 'equipment-details'
   | 'saved-pricing'
+  | 'transaction-currency-code'
   | 'draft-save'
   | 'draft-submit'
   | 'draft-load'

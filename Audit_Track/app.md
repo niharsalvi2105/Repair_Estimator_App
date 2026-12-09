@@ -1227,8 +1227,41 @@ Source: [App](../src/App.tsx), [submission display](../src/data/submissionDelive
 - Status donut uses Draft+Submitted only, excluding Pending. Job-type bars use total record count.
 - Request list status filter, search and refresh reset/reload relevant pages.
 - Open draft versus View locked/submitted record loads server request; Clone opens section-selection dialog.
+- Download is available on Draft and Submitted cards in both the recent dashboard and full request list; it fetches the latest saved request and pricing and produces a status-named PDF without changing the request.
 - Previous/Next uses server page tokens; dashboard recent list and full list are different surfaces.
 - Empty/error/loading are explicit. Counts and average are API data, not arbitrary React sample data.
+
+### Request-card PDF download (local source; not deployed)
+
+Each Draft or Submitted request card has an accessible Download action. The action
+loads the latest saved snapshot through the existing `re_DraftEstimate` load
+operation, retrieves saved pricing and currency, and exports the request fields,
+customer details, equipment, packages, custom labor/material lines and saved
+pricing breakdown to PDF. Draft PDFs are marked `DRAFT`; filenames contain the
+Dataverse request number (or record ID if no number is returned) and status.
+Only one PDF generation can run at a time; completion and failures are announced.
+Open draft, View estimate and Clone behavior is unchanged.
+
+Affected Dataverse tables/columns: no schema or persistence changes. The feature
+reads the existing repair-estimate snapshot and child records through the
+caller-context Drafts API, saved pricing from the estimate record, and
+`transactioncurrency.isocurrencycode`; choice labels use the existing choice
+metadata service. No UI-only or persisted fields were added. Existing Dataverse
+read privileges and row-level access remain authoritative; the card's owner
+filter is not used as a permission substitute.
+
+Expected behavior is that exported values reflect the latest server-saved
+version and pricing, not unsaved browser inputs or browser-side recalculation.
+Local evidence: production build/type-check passed, changed-file ESLint passed,
+all 228 unit tests passed, and 8 focused Playwright scenarios passed. These
+cover draft/submitted filenames, saved values, loading/single-download behavior,
+notifications, recent-card layout at mobile/desktop widths, and existing Clone
+regressions. Playwright mocks Dataverse and does not establish live tenant
+permissions or data behavior.
+
+Known presentation gap: branch, region, equipment-type and job-type references
+are shown as their saved IDs because the snapshot does not contain their labels.
+No live tenant verification, app publication or deployment was performed.
 
 ### Clone request / Opportunity presets
 
