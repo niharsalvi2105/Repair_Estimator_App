@@ -2,6 +2,30 @@
 
 ## 1. Purpose, evidence and reading guide
 
+### Request-card PDF download (local source, not deployed)
+
+Draft and Submitted cards now offer a browser-generated PDF of the latest saved
+request. The existing caller-context `re_DraftEstimate` Load operation supplies
+the `re_repairestimate` header and its `re_estimateequipment`,
+`re_estimatepackage`, `re_estimatelaborline` and `re_estimatematerialline`
+snapshots. The frontend separately reads saved calculation fields and
+`versionnumber` from `re_repairestimate`, resolves
+`transactioncurrency.isocurrencycode`, and uses existing choice metadata for
+available labels. Pricing is checked against the loaded request version; no
+browser-side recalculation is performed.
+
+The download creates no Dataverse record or persisted field and changes no
+schema, API, plugin, formula, permissions or submission/export lifecycle.
+Existing caller read access remains required, including currency and choice
+metadata access. Missing or invalid currency and failed reads are reported as
+download errors. Branch, region, equipment-type and job-type references appear
+as IDs rather than labels; live tenant access and PDF output remain unverified.
+
+The app reference records the prior local build, unit and mocked browser test
+results. These are source/synthetic evidence, not proof of tenant behavior.
+No app publication, plugin deployment or tenant write was performed for this
+PDF feature.
+
 ### CSTM manual precision and selling prices (2026.15, local source)
 
 Manual Non-KONE `re_estimatematerialline` rows can use the existing optional

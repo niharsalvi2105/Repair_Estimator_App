@@ -314,6 +314,7 @@ async function mockData(page, language, theme, state = 'records') {
         re_proposalscopeen:'Representative scope text for responsive layout testing.',
         re_effectivefrom:'2020-01-01'
       }, ...(window.__extraPackages || [])] }
+      export async function getTransactionCurrencyCode() { return 'CAD' }
       export async function listEstimates(options) {
         window.__estimateQueries ??= [];
         window.__estimateQueries.push(structuredClone(options));
@@ -323,7 +324,7 @@ async function mockData(page, language, theme, state = 'records') {
           re_estimatename:'Request with a long name / Demande avec un nom long',
           re_customername:'Customer / Client avec un long nom représentatif',
           re_buildingname:'Building / Immeuble avec un long nom représentatif',
-          re_estimatestatus:126110000,createdon:'2026-01-01T12:00:00Z'
+          re_estimatestatus:window.__estimateStatus || 126110000,createdon:'2026-01-01T12:00:00Z'
         }].flatMap((record) => Array.from({length:window.__estimateRecordCount || 1}, (_, index) =>
           ({...record,re_repairestimateid:record.re_repairestimateid + (index ? '-' + index : '')})))`},skipToken:options.skipToken ? undefined : 'next-page'}
       }`,
@@ -5529,6 +5530,7 @@ for (const theme of ['light', 'dark']) {
     expect(await page.evaluate(() => window.__estimateQueries.at(-1).recent)).toBe(true)
     await expect(page.locator('.recent-card .request-filters')).toHaveCount(0)
     await expect(page.locator('.recent-card .request-pagination')).toHaveCount(0)
+    await expect(page.locator('.recent-card').getByRole('button', { name: /^Download / }).first()).toBeVisible()
     await expect(page.locator('.user-avatar')).toHaveCSS('background-color', 'rgb(20, 80, 245)')
     const refresh = await page.getByRole('button', { name: 'Refresh', exact: true }).boundingBox()
     expect(refresh.height).toBeGreaterThanOrEqual(44)
@@ -5540,6 +5542,70 @@ for (const theme of ['light', 'dark']) {
     await expect(page.getByRole('button', { name: 'Next', exact: true })).toBeEnabled()
   })
 }
+
+async function seedDownloadRecord(page, status) {
+  await page.addInitScript((estimateStatus) => {
+    window.__estimateStatus = estimateStatus
+    window.__draftSaved = {
+      id: 'test-estimate', version: '1', number: 'RE-TEST-0001', status: estimateStatus,
+      title: 'Saved download request', branchId: 'branch', stateId: 'region',
+      equipmentTypeId: 'type', jobTypeId: '', building: 'Main building',
+      customer: 'Saved customer', email: 'customer@example.com', phone: '555-1234',
+      market: 126110000, fields: [
+        { key: 're_additionalscope', value: 'Saved scope' },
+        { key: 're_proposallanguage', value: '126110001' },
+      ],
+      equipment: [{ id: 'equipment', number: 'E-1', name: 'Lift', location: 'North',
+        customer: 'Saved customer', oem: 'KONE', matched: true }],
+      packages: [{ id: 'package', number: 'P-1', nameEn: 'Repair', scopeEn: 'Saved package scope',
+        hours: 2, material: 100 }],
+    }
+  }, status)
+}
+
+for (const [status, suffix, width] of [[126110000, 'draft', 320], [126110002, 'submitted', 1440]]) {
+  test(`downloads a saved ${suffix} request as a PDF`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 })
+    await mockData(page, 'en', 'light')
+    await seedDownloadRecord(page, status)
+    await page.goto('/')
+    const card = page.locator('.recent-card .request-record').first()
+    const downloadStarted = page.waitForEvent('download')
+    await card.getByRole('button', { name: /^Download / }).click()
+    const download = await downloadStarted
+    expect(download.suggestedFilename()).toBe(`RE-TEST-0001-${suffix}.pdf`)
+    await expect(card.getByRole('status')).toContainText('PDF download started.')
+    await checkLayout(page, { width, height: 900 }, `${suffix} request download`)
+  })
+}
+
+test('prevents repeated PDF downloads while generating', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await mockData(page, 'en', 'light')
+  await seedDownloadRecord(page, 126110000)
+  await page.goto('/')
+  await page.evaluate(() => { window.__draftDelay = 3000 })
+  const card = page.locator('.recent-card .request-record').first()
+  const button = card.locator('.request-download-button')
+  const downloadStarted = page.waitForEvent('download')
+  await button.click()
+  await expect.poll(() => page.evaluate(() => window.__draftCalls?.length)).toBe(1)
+  await expect(button).toBeDisabled()
+  await expect(button).toContainText('Preparing PDF…')
+  await downloadStarted
+  await expect(card.getByRole('status')).toContainText('PDF download started.')
+})
+
+test('reports PDF download failures without hiding the error', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await mockData(page, 'en', 'light')
+  await seedDownloadRecord(page, 126110000)
+  await page.goto('/')
+  await page.evaluate(() => { window.__draftFailure = 'Access denied' })
+  const card = page.locator('.recent-card .request-record').first()
+  await card.getByRole('button', { name: /^Download / }).click()
+  await expect(card.getByRole('alert')).toContainText('Could not download the PDF. Access denied')
+})
 
 for (const width of [1440, 1920]) {
   test(`header search fills available desktop space at ${width}px`, async ({ page }) => {

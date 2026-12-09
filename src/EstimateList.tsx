@@ -1,7 +1,10 @@
 import { useEffect, useState } from 'react'
-import { listEstimates, type EstimateSummary } from './data/repairEstimatorRepository'
+import { getTransactionCurrencyCode, listEstimates, type EstimateSummary } from './data/repairEstimatorRepository'
 import { DataverseError } from './data/dataverseOperation'
 import type { Market } from './data/estimateQuery'
+import { draftOperation } from './data/draftRepository'
+import { choiceOptionSets } from './data/draftChoices'
+import { getDraftChoices } from './data/draftChoiceRepository'
 
 const text = {
   en: {
@@ -16,6 +19,10 @@ const text = {
     ownScope: 'Only your own requests are shown.',
     open: 'Open draft',
     view: 'View estimate',
+    download: 'Download',
+    downloading: 'Preparing PDF…',
+    downloadSuccess: 'PDF download started.',
+    downloadError: 'Could not download the PDF.',
     automation: 'Submission locked — check automation',
   },
   fr: {
@@ -30,6 +37,10 @@ const text = {
     ownScope: 'Seules vos propres demandes sont affichées.',
     open: 'Ouvrir le brouillon',
     view: 'Consulter le devis',
+    download: 'Télécharger',
+    downloading: 'Préparation du PDF…',
+    downloadSuccess: 'Téléchargement du PDF lancé.',
+    downloadError: 'Impossible de télécharger le PDF.',
     automation: 'Soumission verrouillée — vérifier le flux',
   },
 }
@@ -57,6 +68,8 @@ function PagedEstimateList({ language, market, ownerId, onOpen, onClone, busy = 
   const [records, setRecords] = useState<EstimateSummary[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<{ message: string; denied: boolean }>()
+  const [downloadingId, setDownloadingId] = useState<string>()
+  const [downloadFeedback, setDownloadFeedback] = useState<{ id: string; error: boolean; message: string }>()
   const [retry, setRetry] = useState(0)
   const skipToken = tokens[tokens.length - 1]
 
@@ -88,6 +101,46 @@ function PagedEstimateList({ language, market, ownerId, onOpen, onClone, busy = 
   }
   const statusClasses: Record<number, string> = {
     126110001: 'status-pending', 126110002: 'status-submitted', 126110003: 'status-complete',
+  }
+
+  async function downloadEstimate(id: string) {
+    if (downloadingId) return
+    setDownloadingId(id)
+    setDownloadFeedback(undefined)
+    try {
+      const saved = await draftOperation({ mode: 'load', id })
+      if (saved.id.toLowerCase() !== id.toLowerCase() || ![126110000, 126110002].includes(saved.status ?? -1))
+        throw new Error('This request is no longer an available draft or submitted estimate.')
+      if (!saved.version) throw new Error('The saved request has no version. Reload the request before downloading.')
+      const [{ getSavedPricing }, { createEstimatePdf, estimatePdfFilename }] = await Promise.all([
+        import('./data/pricingRepository'),
+        import('./data/estimatePdf'),
+      ])
+      const choiceKeys = saved.fields.filter((field) => field.value && field.key in choiceOptionSets)
+        .map((field) => field.key)
+      const [pricing, choices] = await Promise.all([
+        getSavedPricing(saved.id, saved.version),
+        choiceKeys.length
+          ? getDraftChoices(choiceKeys)
+          : Promise.resolve({}),
+      ])
+      const currencyCode = await getTransactionCurrencyCode(pricing._transactioncurrencyid_value)
+      const pdf = createEstimatePdf(saved, pricing, language, currencyCode, choices)
+      const url = URL.createObjectURL(pdf.output('blob'))
+      const link = document.createElement('a')
+      link.href = url
+      link.download = estimatePdfFilename(saved)
+      document.body.append(link)
+      link.click()
+      link.remove()
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+      setDownloadFeedback({ id, error: false, message: t.downloadSuccess })
+    } catch (reason) {
+      const detail = reason instanceof Error ? reason.message : String(reason)
+      setDownloadFeedback({ id, error: true, message: `${t.downloadError} ${detail}` })
+    } finally {
+      setDownloadingId(undefined)
+    }
   }
 
   return (
@@ -130,13 +183,26 @@ function PagedEstimateList({ language, market, ownerId, onOpen, onClone, busy = 
                     <div className="request-record-actions">
                       <span className={`preview-badge ${statusClasses[record.re_estimatestatus] ?? ''}`}>{record.exportRequestId && record.re_estimatestatus === 126110000
                         ? t.automation : statuses[record.re_estimatestatus] ?? t.unknown}</span>
-                      {[126110000, 126110002].includes(record.re_estimatestatus) && onOpen && (
-                        <button className="button secondary" disabled={busy}
-                          onClick={() => onOpen(record.re_repairestimateid)}>{record.re_estimatestatus === 126110000 && !record.exportRequestId ? t.open : t.view}</button>
-                      )}
-                      {!recent && onClone && <button className="button secondary" disabled={busy}
-                        onClick={() => onClone(record.re_repairestimateid, record.re_estimatename || '—')}>
-                        {language === 'fr' ? 'Cloner' : 'Clone'}</button>}
+                      <div className="request-record-action-buttons">
+                        {[126110000, 126110002].includes(record.re_estimatestatus) && onOpen && (
+                          <button className="button secondary" disabled={busy}
+                            onClick={() => onOpen(record.re_repairestimateid)}>{record.re_estimatestatus === 126110000 && !record.exportRequestId ? t.open : t.view}</button>
+                        )}
+                        {!recent && onClone && <button className="button secondary" disabled={busy}
+                          onClick={() => onClone(record.re_repairestimateid, record.re_estimatename || '—')}>
+                          {language === 'fr' ? 'Cloner' : 'Clone'}</button>}
+                        {[126110000, 126110002].includes(record.re_estimatestatus) && (
+                          <button type="button" className="button secondary request-download-button"
+                            disabled={Boolean(downloadingId)} aria-busy={downloadingId === record.re_repairestimateid}
+                            aria-label={`${downloadingId === record.re_repairestimateid ? t.downloading : t.download} ${record.re_estimatename || record.re_repairestimateid}`}
+                            title={t.download} onClick={() => void downloadEstimate(record.re_repairestimateid)}>
+                            <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false">
+                              <path d="M10 2v10m0 0 4-4m-4 4L6 8M3 14v3h14v-3" />
+                            </svg>
+                            {downloadingId === record.re_repairestimateid ? t.downloading : t.download}
+                          </button>
+                        )}
+                      </div>
                     </div>
                   </div>
                   <dl className="request-record-details">
@@ -146,6 +212,8 @@ function PagedEstimateList({ language, market, ownerId, onOpen, onClone, busy = 
                       ? new Intl.DateTimeFormat(language === 'fr' ? 'fr-CA' : 'en-US', { dateStyle: 'medium' }).format(new Date(record.createdon))
                       : '—'}</dd></div>
                   </dl>
+                  {downloadFeedback?.id === record.re_repairestimateid && <p className="request-download-feedback"
+                    role={downloadFeedback.error ? 'alert' : 'status'} aria-live="polite">{downloadFeedback.message}</p>}
                 </article>
               ))}
             </div>
