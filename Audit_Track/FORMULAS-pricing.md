@@ -47,14 +47,14 @@ Matrix match: type plus both inputs using trimmed case-insensitive text; duplica
 
 Pricing 2026.14 uses each saved custom labor line rate in stated cost and one request-level tax/freight pair for all eligible package material. Package labor and estimate-level additional labor still use the estimate mechanic rate. Stated cost includes additional material/misc without tax/freight on those two inputs, as shown by the workbook path; true cost taxes/freights those additions. This can therefore still differ from true cost independently of labor.
 
-**29, suggested pricing (2026.15):** Let `d = 1 - Recommended`. For all custom material lines classified Non-KONE, `NC = R2(sum(Landed))`. For only the lines without a custom selling override, `NU = R2(sum(Landed))`; the remaining lines have explicit `re_sellingprice`. `NS = NU/(1-max(MATERIAL_MARGIN_FLOOR, Recommended)) + sum(quantity * custom unit selling price * (1+mt+mf))`. The floor is required only when `NU > 0`. VK13 by itself is not a custom override. Classification uses the explicit part type, then legacy vendor/part heuristics.
+**29, suggested pricing (2026.16):** Let `d = 1 - Recommended`. For all custom material lines classified Non-KONE, `NC = R2(sum(Landed))`. For only the lines without a custom selling override, `NU = R2(sum(Landed))`; the remaining lines have positive explicit `re_sellingprice`. `NS = NU/(1-max(MATERIAL_MARGIN_FLOOR, Recommended)) + sum(quantity * custom unit selling price * (1+mt+mf))`. The floor is required only when `NU > 0`. Blank/zero is normalized to no override. VK13 by itself is not a custom override for Non-KONE. Classification uses the explicit part type, then legacy vendor/part heuristics.
 
 | Output | Formula |
 |---|---|
 | Suggested price | `R2((T - NC)/d + NS)` |
-| Suggested with KONE | `R2((T - saved KoneMaterialCost - NC)/d + NS + KS)`, only on CSTM with one of the eligible KONE routes below. |
+| Suggested with KONE | `R2((T - priced KONE cost - NC)/d + NS + KS)`, only on CSTM with one of the eligible KONE routes below. `priced KONE cost` is the saved package/aggregate cost, or the landed cost of itemized KONE rows that have an effective catalog/explicit selling price. |
 | `KS`: package-priced KONE | `sum(final package material/unit * Qp)`; price is not the material-before-markup amount. |
-| `KS`: itemized KONE (catalog or explicit manual KONE) | `sum(quantity * effective unit selling price * (1 + mt + mf + markupPct/100))` |
+| `KS`: itemized KONE (catalog or explicit manual KONE) | `sum(quantity * effective unit selling price * (1 + mt + mf + markupPct/100))` only for rows with a catalog or explicit positive price. Manual KONE rows without one stay in the regular margin-priced cost. |
 | `KS`: legacy aggregate VK13 | `aggregate spares selling input * (1 + KONE_SPARES_TAX + KONE_SPARES_FREIGHT + KONE_SPARES_MARKUP)` |
 
 The KONE routes are mutually exclusive where they would double-count. Manual and catalog Non-KONE custom prices use the same override route; without one they retain the margin formula. No recommendation means no suggested price.

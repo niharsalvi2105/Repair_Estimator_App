@@ -759,6 +759,60 @@ namespace RepairEstimator.Tests
         }
 
         [Fact]
+        public void Share_queues_valid_pdf_without_locking_or_requiring_export_configuration()
+        {
+            var db = new Pipeline(true);
+            db.Save(db.DraftJson());
+            var plugin = new ExportRequestPlugin(db.UserId.ToString("D"), null);
+            var command = new ExportCommand {
+                operation = "share", estimateId = db.EstimateId.ToString(),
+                recipient = "manager@example.invalid; approver@example.invalid",
+                subject = "Repair estimate review",
+                message = "Please review the attached estimate.",
+                filename = "estimate.pdf",
+                attachmentBase64 = "JVBERi0xLjQKJcTl8uXrCg=="
+            };
+            var response = ExportSnapshot.Deserialize<ExportResponse>((string)db.Invoke(
+                plugin, ExportRequestPlugin.Api, null, null, 1, ExportSnapshot.Serialize(command))["ResultJson"]);
+            var request = Assert.Single(db.Rows.Values, row => row.LogicalName == ExportRequestPlugin.Table);
+            Assert.Equal(response.requestId, request.Id.ToString("D"));
+            Assert.Equal("share", request.GetAttributeValue<string>("re_outputmode"));
+            Assert.Equal(ExportState.Pending, request.GetAttributeValue<string>("re_deliverystate"));
+            Assert.Null(db.Rows[db.EstimateId].GetAttributeValue<EntityReference>(ExportRequestPlugin.HeaderRequest));
+            var payload = request.GetAttributeValue<string>("re_payload");
+            Assert.Contains("manager@example.invalid", payload);
+            Assert.Contains("JVBERi0xLjQKJcTl8uXrCg==", payload);
+        }
+
+        [Fact]
+        public void Share_rejects_invalid_attachments_and_recipients()
+        {
+            var db = new Pipeline(true);
+            db.Save(db.DraftJson());
+            var plugin = new ExportRequestPlugin(db.UserId.ToString("D"), null);
+            var valid = new ExportCommand {
+                operation = "share", estimateId = db.EstimateId.ToString(),
+                recipient = "manager@example.invalid", subject = "Review", message = "Please review.",
+                filename = "estimate.pdf", attachmentBase64 = "JVBERi0xLjQKJcTl8uXrCg=="
+            };
+            var invalidRecipient = ExportSnapshot.Serialize(new ExportCommand {
+                operation = valid.operation, estimateId = valid.estimateId, recipient = "not-an-email",
+                subject = valid.subject, message = valid.message, filename = valid.filename,
+                attachmentBase64 = valid.attachmentBase64
+            });
+            var invalidPdf = ExportSnapshot.Serialize(new ExportCommand {
+                operation = valid.operation, estimateId = valid.estimateId, recipient = valid.recipient,
+                subject = valid.subject, message = valid.message, filename = valid.filename,
+                attachmentBase64 = "bm90IGEgcGRm"
+            });
+            Assert.Throws<InvalidPluginExecutionException>(() =>
+                db.Invoke(plugin, ExportRequestPlugin.Api, null, null, 1, invalidRecipient));
+            Assert.Throws<InvalidPluginExecutionException>(() =>
+                db.Invoke(plugin, ExportRequestPlugin.Api, null, null, 1, invalidPdf));
+            Assert.DoesNotContain(db.Rows.Values, row => row.LogicalName == ExportRequestPlugin.Table);
+        }
+
+        [Fact]
         public void Export_rejects_invalid_submission_before_creating_an_outbox_request()
         {
             var db = new Pipeline(true);

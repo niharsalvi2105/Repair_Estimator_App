@@ -2,6 +2,22 @@
 
 ## 1. Purpose, evidence and reading guide
 
+### Required Repair request details (local frontend source; not deployed)
+
+The app now requires `re_supervisor`, `re_workcenterrequest`,
+`re_numberoftechs`, `re_hasbeenapproved`, `re_nationalaccount`, `re_emergency`,
+`re_customerbudgeted`, `re_papertype`, `re_consultantinvolved`,
+`re_competingbids`, and `re_proposallanguage` for Next, Save, Submit and
+Calculate. Supervisor is non-whitespace and at most 100 characters; technician
+count is a whole number from 1 through 3. `re_subcontractorcost` and
+`re_statedlaborrate` remain optional. The existing header mappings, API and
+schema are unchanged; these additional requirements are not enforced for
+other API clients by this change. Previously saved incomplete records can be
+loaded but must be completed in the app before the listed actions. No
+deployment or tenant verification has been performed. Local frontend build,
+unit and mocked required-field browser checks passed; these do not verify
+tenant behavior. The app reference records unrelated preview-test failures.
+
 ### Request-card PDF download (local source, not deployed)
 
 Draft and Submitted cards now offer a browser-generated PDF of the latest saved
@@ -26,15 +42,39 @@ results. These are source/synthetic evidence, not proof of tenant behavior.
 No app publication, plugin deployment or tenant write was performed for this
 PDF feature.
 
-### CSTM manual precision and selling prices (2026.15, local source)
+Share beside Download uses the same read-only Load, pricing, currency and
+choice reads, then invokes the existing `re_EstimateExport` Custom API with
+operation `share`. The plugin validates a PDF attachment and recipients,
+then creates a non-locking `re_estimateexport` queue row with `re_outputmode =
+share`, a unique submission key and the encrypted-in-transit serialized
+payload. It creates no approval and does not link/lock the estimate. A
+Dataverse-triggered queue flow uses its solution service connection to send
+through Office 365 Outlook. Ordinary app callers do not need permission to
+the Logic Flows connection. The queue record is retained for operational
+diagnostics; no PDF bytes are written to the estimate table. The authenticated Dev test run
+`08584048065810122812075853667CU08` succeeded with an attachment, but did not
+read or mutate Dataverse estimate records. The initial app publication lacked
+the flow-specific body schema; a corrected generated service was registered via
+`pa app add flow` and published to solution `RepairEstimatorApp`. The outside-
+Dataverse cloud flow was then added to that solution and converted to a
+solution-owned workflow with connection reference
+`re_sharedoffice365_1b006`. PDF attachments are binary-decoded in the flow and
+declared as `application/pdf`; no PDF bytes are persisted in Dataverse.
+After the solution conversion, the Code App flow binding was regenerated and
+the app was republished so the token exchange uses the solution-aware Logic
+Flows connection. A 403 remains visible to users only as an actionable
+authorization message; technical token URLs and connection IDs are not rendered.
+
+### Optional CSTM material selling price (2026.16, local source)
 
 Manual Non-KONE `re_estimatematerialline` rows can use the existing optional
 Decimal(10) `re_unitcostprecise` and `re_sellingprice` snapshot columns.
 `re_unitcost` and `re_extendedcost` remain two-decimal Money snapshots;
-pricing and draft reload use the precise cost when present. Manual classified
-materials require a positive entered selling price at Save; catalog rows may
-use a positive saved VK13 default. Historical rows without an override retain
-their cost/margin pricing route when loaded by Pricing. Existing catalog `re_unitpriceprecise` remains VK13,
+pricing and draft reload use the precise cost when present. `re_sellingprice`
+is optional: blank or zero input is persisted as null/no override, while a
+positive entered value is retained. Catalog rows may still use saved VK13
+through `re_unitpriceprecise`; manual or classified rows without an override
+retain the regular cost/margin pricing route. Existing catalog `re_unitpriceprecise` remains VK13,
 separate from the override. Package-priced KONE cannot carry these overrides.
 The Source Total Cost, spacer and Unlisted Part columns in the Excel template
 are UI-only. Unlisted Part selects the existing manual material representation;
@@ -54,15 +94,20 @@ are migrated; currency totals and intermediate formula precision are unchanged.
 
 Manual pricing with a precise cost or selling price requires both existing
 decimal columns at precision 10; the Drafts API checks metadata before writing.
+The frontend no longer exposes `re_konesparessalespricevk13` as a manual
+Proposal pricing input for any market. It serializes the legacy aggregate value
+as empty on Save; CSTM KONE selling amounts come from
+itemized material/catalog snapshots and the pricing engine. This is a frontend
+wiring change, not a column deletion or backend schema change.
 No new columns, permissions, registrations or master-part updates are added.
-Pricing 2026.15 uses the override in suggested pricing and keeps historical
+Pricing 2026.16 uses a positive override in suggested pricing and keeps historical
 saved calculations until recalculated. Local synthetic tests are not tenant
 verification; neither assembly nor the frontend has been deployed for this change.
 
 Local evidence: the Drafts harness verified expected rounded hours, precise
-material costs/prices and cost-override Save/Load results, mandatory classified
-manual selling price and invalid-bound rejection. All 172 pricing/integration
-cases passed; 17 targeted mocked browser scenarios covered the frontend wiring.
+material costs/prices, clearing zero overrides and cost-override Save/Load.
+All 173 pricing/integration cases and seven targeted mocked CSTM browser
+scenarios passed.
 No live metadata or business rows were read or changed for this rounding update.
 Existing unclassified rows remain a known compatibility exception; no backfill
 or schema-required-level change is implied by application validation.
@@ -391,7 +436,7 @@ validation, permissions and plugin behavior are unchanged. Existing saved
 Unknown values are not rewritten; the UI continues to identify them as saved
 values until replaced by a user selection. Focused frontend choice tests pass.
 This is local source only, not published or tenant-verified.
-### Approved estimate-only catalog Selling Price (historical; superseded by 2026.15 above)
+### Approved estimate-only catalog Selling Price (historical; superseded by 2026.16 above)
 
 **Manual KONE extension (local source):** The estimate material line reuses existing `re_parttype`, `re_materialsource` (manual), `re_unitcostprecise`, `re_sellingprice` (positive, up to 1000000000, precision 10), and `re_markuppct` (10). `re_sparepart`, catalog VK13, and catalog diagnostics are unset for manual KONE. No new columns, master writes, or historical recalculations. Coordinated Drafts, Pricing 2026.12 and frontend deployment is required; the catalog snapshot schema and existing selling-price field must already exist.
 
@@ -1277,14 +1322,14 @@ Draft children carry `re_repairestimate`; packages additionally carry `re_repair
 | Province/state | `re_buildingprovincestate` | Active, country-compatible; French-required enforced |
 | Equipment type / job type | `re_equipmenttype`, `re_jobtype` | Active lookups; job type can be empty |
 | Salesperson | `re_salesperson` | New request signed-in user; saved request retains snapshot |
-| Supervisor | `re_supervisor` | Optional, 100 |
+| Supervisor | `re_supervisor` | Required by local UI, non-whitespace, max 100; API contract unchanged |
 | Prospect account / Sold-to / Bill-to / Payer | `re_prospectaccount`, `re_soldto`, `re_billto`, `re_payer` | Optional strings, 50; **not** Account relationships |
 | Additional scope | `re_additionalscope` | Memo; backend 10000 |
 | Margin comments | `re_margincomments` | Backend 10000, **Dev 2000**; required for below-target submit |
 | CTT notes | `re_notesforcttteam` | Backend 10000, **Dev 4000** |
-| Number of technicians | `re_numberoftechs` | Server validated integer |
-| Work-center request / approved / national account | `re_workcenterrequest`, `re_hasbeenapproved`, `re_nationalaccount` | Valid live choice values |
-| Emergency / budgeted / paper / consultant / competing bids | `re_emergency`, `re_customerbudgeted`, `re_papertype`, `re_consultantinvolved`, `re_competingbids` | Valid live choices |
+| Number of technicians | `re_numberoftechs` | Required by local UI, whole number 1–3; server validated integer |
+| Work-center request / approved / national account | `re_workcenterrequest`, `re_hasbeenapproved`, `re_nationalaccount` | Required by local UI; valid live choice values |
+| Emergency / budgeted / paper / consultant / competing bids | `re_emergency`, `re_customerbudgeted`, `re_papertype`, `re_consultantinvolved`, `re_competingbids` | Required by local UI; valid live choices |
 | Proposal language / time / billing plan | `re_proposallanguage`, `re_timecategory`, `re_billingplan` | Choices; time global set spelling is `re_timecateogry` |
 | Extra labor hours / use tax / freight | `re_additionallaborhours`, `re_usetax`, `re_freight` | Decimal inputs, not precomputed amount fields |
 | Subcontractor / stated labor / extra material / misc | `re_subcontractorcost`, `re_statedlaborrate`, `re_additionalmaterial`, `re_additionalmiscellaneous` | Money inputs |
@@ -1332,7 +1377,7 @@ Examples: `re_buildingaddress`, `re_buildingcity`, `re_workcenter`, `re_internal
 
 Existing snapshots are preserved on unrelated edits. A changed rate role/time, changed package/material pricing context, or a new selected master can require fresh validation/snapshot. Snapshot preservation is deliberate historical behavior, not evidence that master changes were ignored incorrectly.
 
-Labor hours: positive after rounding to two decimals, raw <=100000. Material quantity: whole 1..100000. Classified manual unit costs and selling prices: positive after rounding to ten decimals, raw <=1000000000; legacy unclassified costs retain two-decimal storage. Every classified itemized line requires a positive effective selling price; catalog VK13 may supply the default. Package-priced references are descriptive; do not count their quantity as another package material charge.
+Labor hours: positive after rounding to two decimals, raw <=100000. Material quantity: whole 1..100000. Classified manual unit costs must be positive after rounding to ten decimals. Unit selling price is optional; positive overrides round to ten decimals, while blank/zero means no override. Raw entered positive amounts are <=1000000000. Package-priced references are descriptive; do not count their quantity as another package material charge.
 
 Presets persist only a restricted Opportunity payload: branch/market/reference context, selected Account/Contact IDs and Account display labels, plus allowed defaults (supervisor, work-center request, tech count, national account, emergency, budgeted, paper, consultant, competing bids, language). They are not full estimate backups. Using a preset revalidates current references. Calculated results are not part of presets.
 

@@ -143,7 +143,7 @@ export function parseDraft(value: unknown): DraftRecord {
     (line.pricingSource != null && !['package', 'manual'].includes(line.pricingSource)) ||
     (line.pricingSource != null && (line.catalogPartId != null || line.catalogDetails != null || line.unitPrice != null ||
       line.refreshPart || (isUnlistedKone(line)
-        ? line.markupPercent !== 10 || !validCatalogUnitAmount(line.unitCost) || !validCatalogUnitAmount(line.sellingPrice)
+        ? line.markupPercent !== 10 || !validCatalogUnitAmount(line.unitCost)
         : line.markupPercent != null || (line.pricingSource === 'package'
         ? line.partType !== 'kone' || line.unitCost !== 0
         : line.partType !== 'non-kone')))) ||
@@ -157,9 +157,10 @@ export function parseDraft(value: unknown): DraftRecord {
       line.markupPercent < 0 || line.markupPercent > 100 || Math.round(line.markupPercent * 100) / 100 !== line.markupPercent)) ||
     (line.catalogPartId != null && line.catalogDetails != null &&
       ((line.partType === 'kone' ? line.markupPercent !== 10 : line.markupPercent != null) ||
-       !line.description.trim() || !((line.sellingPrice ?? line.unitPrice ?? 0) > 0))) ||
+       !line.description.trim())) ||
     (line.unitPrice != null && (!Number.isFinite(line.unitPrice) || line.unitPrice < 0 || line.unitPrice > 1000000000)) ||
-    (line.sellingPrice != null && ((!line.catalogPartId && !isUnlistedKone(line) &&
+    (line.sellingPrice != null && line.sellingPrice !== 0 &&
+      ((!line.catalogPartId && !isUnlistedKone(line) &&
       !(line.partType === 'non-kone' && line.pricingSource !== 'package')) ||
       !Number.isFinite(line.sellingPrice) || line.sellingPrice <= 0 || line.sellingPrice > 1000000000 ||
       Number(line.sellingPrice.toFixed(10)) !== line.sellingPrice)) ||

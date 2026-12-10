@@ -2,7 +2,106 @@
 
 ## 1. Scope and evidence
 
-### CSTM material import and selling prices (2026.15, local source)
+### Pilot-readiness master check (local source; not deployed)
+
+A full regression pass before pilot hand-over found and fixed:
+
+- **Choice metadata configuration:** regenerating the Code App data sources had
+  removed `re_choicemetadata` (StringMaps/GlobalOptionSet reads used by
+  Dataverse choice loading) from `.power/schemas/appschemas/dataSourcesInfo.ts`.
+  It is restored, and the abandoned `repairestimate_sharebyemail_v2_` Logic Flows
+  connector entry is removed (sharing uses `re_EstimateExport`).
+- **Draft save with blank selling price:** the Page 4 change had added browser
+  `required` attributes, which blocked *Save draft* (for example on a fresh
+  clone). Required-ness is again enforced only by app validation: a positive
+  price is needed for Review and Submit, not for saving a draft.
+- **Continue on Page 4:** typing a price and immediately selecting Continue now
+  saves, recalculates and opens Review automatically once current pricing passes
+  the gates; a negative variance without justification stays on Page 4 with the
+  comment field focused. A progress status is shown while recalculating.
+- **Misc/Permit/Expenses label:** also applied to the editable cost input, PDF,
+  email templates and Excel submission script.
+- **French dashboard actions:** the compact dashboard row shows Download and
+  Share as 44px icon buttons (names kept in `aria-label`/`title`) so actions stay
+  on one row aligned with the status badge; the Requests page keeps text labels.
+
+Tests that assumed an unsaved draft after setup, Tax/Freight on Page 3, or a
+required CSTM Unit Sell Price were updated to the approved behavior. Cloned
+requests must answer the mandatory approval question again, by design.
+
+### Page 4 selling-price recalculation and margin gate (local source; not deployed)
+
+On Pricing & margin, Selling Price is now marked required and must be greater
+than zero before Continue can open Review. A valid entered selling price
+automatically saves the draft and runs the Dataverse pricing calculation after
+a short debounce; the Pricing & Margin Overview then refreshes from the newly
+saved version. The draft is not submitted, and Continue remains blocked while
+the current pricing result is stale, unavailable or still loading.
+
+The saved `re_cmiivariance` controls the second gate. A negative variance makes
+Comments on booked vs recommended margin required and blocks Continue or Submit
+until `re_margincomments` contains a non-whitespace justification. A fresh
+non-negative result does not require the comment. Recalculation deliberately
+allows an empty comment so a user can improve the selling price and replace an
+old negative result; the gate is then re-evaluated against the fresh result.
+Fields, labels and errors are presented in English and French, with focus sent
+to the invalid field.
+
+Affected frontend-to-Dataverse mappings are unchanged: `re_sellprice`,
+`re_cmiivariance` and `re_margincomments` retain their existing definitions.
+No columns, backend formulas, submission payloads or client-side pricing
+calculations were added. Local evidence covers production build, focused
+frontend lint, and mocked Page 4 Playwright scenarios for English and French
+blank-price blocking, automatic recalculation, stale-result blocking, negative
+variance justification and a fresh non-negative result. This source change has
+not been published or verified against a live tenant.
+
+### Unified request control styling (local source; not deployed)
+
+All MKO, CKE and CKQ request, draft, submitted and clone surfaces now share one
+control system: 12px form-card corners, 8px inputs/selects/textareas, consistent
+48px control height, 24px horizontal grid spacing, aligned helper text and
+matching textarea padding. Clone cards and clone-section controls use the same
+border and radius tokens. Labels, values, validation and Dataverse mappings are
+unchanged. Responsive layouts still collapse to one column on narrow screens.
+The frontend build and the three-market consistency browser scenario passed, and
+the Code App was published to the Repair Estimator solution. Live visual
+acceptance across draft, submitted and clone records remains pending.
+
+### Page 4 miscellaneous label (local source; not deployed)
+
+The Additional details cost card on Pricing & margin (Page 4) labels the saved
+`re_additionalmiscellaneous` amount **Misc/Permit/Expenses** in English and
+**Divers / permis / dépenses** in French. The same label is now used by the
+editable cost input, the PDF export, the source email templates (`email.html`,
+`email.fr.html`) and the Excel submission Office Script; the earlier change had
+only updated the cost card. Deployed flow/Office Script copies keep the old
+label until they are redeployed from these sources. Only the display label changes; the
+Dataverse field, calculation, formatting, validation and persistence remain
+unchanged. This has not been published or tenant-verified.
+
+### Required Repair request details (local source; not deployed)
+
+The Repair request details section requires Supervisor's Name / ID, Work-centre
+request, Number of technicians, approval, National Account, Emergency,
+Customer budgeted, Paper type, Consultant involved, Competing bids and Proposal
+language. Subcontractor cost and Stated rate cost remain optional. Supervisor
+must contain a non-whitespace character and is limited to 100 characters;
+technicians must be a whole number from 1 through 3. Other required values are
+live Dataverse choices. Missing or invalid fields are marked in English and
+French and block Next, Save and Submit; Calculate also requires completion.
+Existing drafts can be opened but must be completed before these actions.
+Account/Contact remain exempt from first-step navigation as before.
+
+This is frontend validation only; the Drafts API and Dataverse schema are not
+changed, so other clients are not guaranteed to enforce these requirements.
+The local build, focused lint, Node unit suite, 30 mocked bilingual
+required-field scenarios and selected navigation/customer scenarios passed.
+Two customer-free preview scenarios reached the preview but failed an existing
+unrelated expected-total assertion: expected 2,628.00, actual 2,400.00.
+No app publication or live tenant validation has been performed.
+
+### Optional CSTM material selling prices (2026.16, local source)
 
 The new Materials workbook matches the submitted source layout: Description is
 followed by two blank spacer columns, then Vendor, Part Mfg, Part #, Quantity
@@ -13,22 +112,21 @@ any Total Cost mistakenly pasted there. Imported unit costs are rounded to ten
 decimal places, with midpoint rounded up; amounts must remain positive and at
 most 1000000000.
 
-Every classified itemized material requires a positive effective Unit Sell
-Price before Save/Calculate/Submit. A valid catalog VK13 supplies the default;
-manual KONE and Non-KONE require an entered price. Incomplete imported rows can
-be completed in the grid. Historical unclassified rows and package-priced
-references retain their existing contract. Only a custom price
-changes the suggested-price formula. VK13 remains a separate read-only
-snapshot and does not by itself replace the Non-KONE margin formula. KONE
-catalog values remain defaults; missing or unusable VK13 is displayed as zero
-until completed. An unmatched KONE part imports as manual only after a successful
-catalog search; missing cost or price must be completed positively before Save.
+Unit Sell Price is optional for every CSTM material row. A blank field displays
+zero and is saved as no override; it is not used as a zero selling amount. Only
+a positive edited value is saved and used as an override. Non-KONE without an
+override retains the cost/margin formula. Catalog KONE continues to use its
+separate read-only VK13 source amount; manual KONE without an override uses the
+regular margin route rather than a special KONE selling contribution. Historical
+unclassified and package-priced references retain their existing contracts.
+An unmatched KONE part can be imported as manual without a selling price;
+description, part number, quantity and positive unit cost remain required.
 Catalog errors and ambiguous matches still block import. Existing locks and
 confirmation-before-replacement remain unchanged.
 
 The merged Materials template also has optional Unlisted Part after Unit Sell
 Price. Yes imports a manual KONE row without catalog lookup and requires
-description, cost and selling price; Non-KONE accepts Yes or blank. Older
+description and cost; Unit Sell Price is optional. Non-KONE accepts Yes or blank. Older
 seven- and eight-column workbooks remain supported. Manual Non-KONE selling
 prices are accepted; the earlier blank-only restriction below is superseded.
 The merged source passed the build, focused lint, 16 Excel unit tests and two
@@ -39,15 +137,16 @@ Labor Excel import now accepts excess precision and rounds hours to two
 decimals, midpoint away from zero (for example 15.125 becomes 15.13).
 Entered hours normalize on blur; Drafts Save enforces the same rule.
 Positive hours rounding to zero are rejected rather than silently omitted.
-Material unit costs and entered unit selling prices round to ten decimals on
+Material unit costs and positive entered unit selling prices round to ten decimals on
 import/blur and Save. Raw values outside the existing bounds remain errors:
 hours up to 100000; material amounts up to 1000000000, positive after rounding.
 Whole-number quantities, currency totals (two decimals), catalog evidence and
 intermediate pricing formulas are unchanged. Focusing/blurring a catalog price
 default does not create a custom override.
 
-Local validation passed: build/lint, 234 Node tests, the Drafts harness, 172
-pricing/integration cases and 17 targeted mocked browser scenarios across
+Local validation passed: build/lint, the complete Node suite, the Drafts
+harness, 173 pricing/integration cases and seven targeted mocked CSTM browser
+scenarios across
 English/French and phone/desktop layouts. Cases cover the supplied labor-hour
 pattern, entered/imported precision, required manual price, catalog defaults,
 Save retention and completing a historical classified row before saving.
@@ -446,22 +545,22 @@ Non-KONE searches that finish without an exact match offer **Add as unlisted Non
 
 The KONE guidance below Part # now tells users to select a catalog part from the list or enter an unlisted KONE part if there is no exact match, and to provide the required details. The existing message area, display conditions and validation are unchanged. This copy update is local and not deployed.
 
-In Material Breakdown, select KONE and search by part number. After a successful search with no exact match (including remaining pages), **Add as unlisted KONE part** enables manual description, whole quantity, positive Unit Cost and positive Unit Sell Price in estimate currency. Vendor remains optional. MD04 and VK13 show Not applicable. Unit Sell Price is before the fixed 10% markup. The confirmed part number stays fixed until the user returns to catalog search. Catalog errors do not enable the action, and legacy package/aggregate KONE pricing cannot coexist with itemized KONE. Existing Non-KONE entry and Excel upload rules are unchanged. See the [plugin reference](./plugin.md) for calculation/persistence and [Dataverse reference](./dataverse.md) for rollout.
+In Material Breakdown, select KONE and search by part number. After a successful search with no exact match (including remaining pages), **Add as unlisted KONE part** enables manual description, whole quantity and positive Unit Cost in estimate currency. Unit Sell Price is optional; blank displays zero and is not used as an override. Vendor remains optional. MD04 and VK13 show Not applicable. Unit Sell Price is before the fixed 10% markup when entered. The confirmed part number stays fixed until the user returns to catalog search. Catalog errors do not enable the action, and legacy package/aggregate KONE pricing cannot coexist with itemized KONE. Existing Non-KONE entry and Excel upload rules are unchanged. See the [plugin reference](./plugin.md) for calculation/persistence and [Dataverse reference](./dataverse.md) for rollout.
 
 Local checks: production build and focused lint/unit tests passed. Mocked English and French browser tests verified the exact-match guard, required-field feedback and Save; the catalog outage, lookup retry and both Excel imports passed regression checks. Live tenant acceptance remains pending.
 
-### Separate catalog and editable estimate amounts (historical; superseded by 2026.15 above)
+### Separate catalog and editable estimate amounts (historical; superseded by 2026.16 above)
 
-The Material Breakdown now shows read-only **MD04 Unit Cost** and **VK13 Unit Price** separately from editable **Unit Cost** and **Unit Sell Price** for catalog-matched rows. Catalog columns use the frozen catalog amounts in estimate currency; the existing source-details panel shows the raw source amounts and currency. Usable values prefill the editable inputs; missing or unusable amounts require a positive entry. The app highlights invalid values and verifies saved overrides in the response. Older catalog lines without source-detail snapshots must be reselected before editing Unit Cost. Unlisted Non-KONE and legacy package-priced KONE are unchanged. This source update is not deployed; see the [plugin reference](./plugin.md) for the persistence contract.
+The Material Breakdown now shows read-only **MD04 Unit Cost** and **VK13 Unit Price** separately from editable **Unit Cost** and **Unit Sell Price** for catalog-matched rows. Catalog columns use the frozen catalog amounts in estimate currency; the existing source-details panel shows the raw source amounts and currency. Unit Cost prefills from catalog data. Unit Sell Price displays zero unless an explicit positive estimate override is present; the catalog VK13 remains separate and read-only. The app highlights invalid entered values and verifies saved overrides in the response. Older catalog lines without source-detail snapshots must be reselected before editing Unit Cost. Unlisted Non-KONE and legacy package-priced KONE are unchanged. This source update is not deployed; see the [plugin reference](./plugin.md) for the persistence contract.
 
 The Materials Excel template adds optional **Unit Sell Price** after **Unit Cost**. For KONE catalog rows, either amount may be blank for the Dataverse default or entered as a positive override in estimate currency (maximum 1000000000, up to ten decimal places). The seven-column format is still accepted, including zero as a KONE cost placeholder when **Unit Sell Price** is absent. A KONE cost override requires catalog details. Non-KONE rows still import as manual materials and require a positive cost with up to two decimals; leave **Unit Sell Price** blank. MD04 and VK13 are not upload columns by design (read-only Dataverse catalog values; files containing them are rejected as unexpected columns). The template's Instructions sheet (English) and the upload panel's rules text (English and French) now say so explicitly. Local source change only; not deployed. Upload validates the entire file before replacing this package’s lines on confirmation; it does not save the draft. Labor Excel is unchanged.
 
-The Materials template adds an optional **Unlisted Part** column (Yes/No dropdown) after **Unit Sell Price**; the seven- and eight-column formats are still accepted and blank behaves as before. **Yes** matches the grid's "Add as unlisted part" action. KONE + Yes skips the catalog lookup and imports a manual KONE line (fixed 10% markup, no catalog link) that requires Material Description, a positive **Unit Cost** and a positive **Unit Sell Price** (up to ten decimals, before the markup); Vendor stays optional. Non-KONE rows are always manual, so Yes or blank is accepted, **No** is rejected with a message, and **Unit Sell Price** must stay blank. Any other value is rejected, and KONE rows with No or blank still require a catalog match. No backend, Dataverse or persistence change: the lines use the existing unlisted KONE and manual Non-KONE shapes. Local evidence: 11 Excel unit tests and the 225-test unit suite passed, plus type-check and lint of the changed files; the browser template-header expectation was updated but the Playwright suite was not run. Not deployed and not tenant-verified.
+The Materials template adds an optional **Unlisted Part** column (Yes/No dropdown) after **Unit Sell Price**; the seven- and eight-column formats are still accepted and blank behaves as before. **Yes** matches the grid's "Add as unlisted part" action. KONE + Yes skips the catalog lookup and imports a manual KONE line (fixed 10% markup, no catalog link) that requires Material Description and a positive **Unit Cost**; Unit Sell Price is optional. Non-KONE rows are always manual, so Yes or blank is accepted and **No** is rejected. Blank/zero Unit Sell Price means no override; a positive entered value is retained. Any other value is rejected, and KONE rows with No or blank still require a catalog match. Not deployed or tenant-verified.
 
 Local browser checks cover both languages at phone and desktop widths, reopening saved overrides without changing the displayed catalog amounts, missing catalog values, Excel imports, and Save responses that omit or change submitted amounts.
 Bulk Excel checks verify legacy workbook parsing, rejection of invalid amounts without replacing rows, and saving two rows for the same catalog part with independent defaults and overrides in English and French mocked flows.
 
-Editing **Unit Cost** or **Unit Sell Price** in Material Breakdown now shows localized inline feedback immediately for zero, negative, or cleared amounts; correcting the field clears its error. Untouched fields still wait until Calculate or Save for field-level feedback. Values must be greater than zero where the field applies. Mocked browser regression cases cover both languages, blocked Save/Calculate, and positive amounts saving successfully. This frontend change is local and not deployed; pricing, Excel, and Dataverse behavior are unchanged.
+Editing **Unit Cost** or **Unit Sell Price** in Material Breakdown shows localized inline feedback for invalid amounts. Unit Cost still rejects zero/negative/cleared values. Unit Sell Price accepts blank/zero as no override and rejects negative, nonfinite or out-of-range positive values. Positive overrides save successfully. This frontend change is local and not deployed.
 
 #### Earlier selling-price rollout (historical)
 
@@ -1026,7 +1125,7 @@ The stepper shows **Opportunity -> Equipment & packages -> Costs & scope -> Pric
 | Submit on Review | Clickable with missing values; inline errors return to incomplete fields; valid requests submit after confirmation and lock when server confirms |
 | Read-only submitted/export state | Inputs disabled through workspace/read-only surfaces; no ordinary draft edits |
 
-First-step Continue checks opportunity name, branch, building text and equipment type, but does
+First-step Continue checks opportunity name, branch, equipment type, job type and required Repair request details, but does
 not require Account/Contact selections or Contact email. This intentionally
 allows local testing of later steps while customer imports/search are unavailable.
 An EN/FR status message explains that customer selections are still required
@@ -1036,7 +1135,7 @@ validation remains. It is **less strict than full Save**: province/remaining
 inputs are checked later. Step2 Continue still requires equipment and package
 selections. Enabled Continue is not proof the request can be saved/submitted.
 
-Full Save completion requires title, selected Account, customer name and valid email (master or manually completed), building, province, branch, equipment type, equipment, package, proposal language, time category, tax/freight text, currency/references and valid CSTM associations. Contact lookup is optional. Additional HTML controls enforce required/type/range/step constraints. Source: [App](../src/App.tsx), [workspace](../src/EstimatorWorkspace.tsx).
+Full Save completion requires title, selected Account, customer name and valid email (master or manually completed), province, branch, equipment type, job type, required Repair request details, equipment, package, time category, currency/references and valid CSTM associations. Contact lookup is optional. Additional HTML controls enforce required/type/range/step constraints. Source: [App](../src/App.tsx), [workspace](../src/EstimatorWorkspace.tsx).
 
 ## 5. Step 1: Opportunity detail controls
 
@@ -1053,10 +1152,10 @@ Full Save completion requires title, selected Account, customer name and valid e
 | Account search | Searches active imported Accounts by number/name prefix, scoped to current market | `accountsearch`; selected GUID and displayed number/name enter draft and preset payload |
 | Contact search | Searches active imported Contacts by name/email prefix under the selected Account, including missing-email Contacts | `contactsearch`; optional Contact ID is saved and available values are autofetched |
 | Contact name / email / phone | Available selected Contact values read-only; missing values manually editable | Server validates required name/email, master relationship and field limits; manual values remain estimate-only |
-| Supervisor | Optional text | Saved request field |
-| Work-centre request / technicians / approved | Live choice / numeric technician count max3 / live choice | Saved inputs |
-| National account / Emergency / Customer budgeted | Live choices | Saved inputs |
-| Paper / Consultant / Competing bids | Live choices | Saved inputs used by server rules where applicable |
+| Supervisor | Required text, non-whitespace, max100 | Saved request field |
+| Work-centre request / technicians / approved | Required live choice / whole technician count 1–3 / live choice | Saved inputs |
+| National account / Emergency / Customer budgeted | Required live choices | Saved inputs |
+| Paper / Consultant / Competing bids | Required live choices | Saved inputs used by server rules where applicable |
 | Stated rate cost | Optional negotiated selling-rate input | Not the branch mechanic cost rate; zero or more |
 | Subcontractor cost | Labeled **captured only** | Saved input; do not imply it is included in authoritative cost totals |
 | Proposal language | Live choice; French requirement can constrain it | Saved choice |
@@ -1190,7 +1289,7 @@ Expected behavior is the same on Dashboard and Repair Requests, and for KONE/Non
 | Control / value | Origin / behavior |
 |---|---|
 | Entered selling price | User proposal price, saved input; not automatically copied from suggested price |
-| KONE spares sales price VK13 | Custom-estimate input; constrained by CSTM selection |
+| KONE spares sales price VK13 | Not manually exposed in Proposal pricing. Frontend serializes the legacy aggregate value as blank and itemized CSTM KONE pricing is calculated by the server from saved material selling prices/parts; MKO, CKE and CKQ use the same layout. |
 | Billing plan | Live choice; local payment split display |
 | Margin comments | User justification; server requires for below-target submit |
 | Calculate / Recalculate | Calls **Save draft**, then reads matching saved pricing; does not submit |
@@ -1227,7 +1326,7 @@ Source: [App](../src/App.tsx), [submission display](../src/data/submissionDelive
 - Status donut uses Draft+Submitted only, excluding Pending. Job-type bars use total record count.
 - Request list status filter, search and refresh reset/reload relevant pages.
 - Open draft versus View locked/submitted record loads server request; Clone opens section-selection dialog.
-- Download is available on Draft and Submitted cards in both the recent dashboard and full request list; it fetches the latest saved request and pricing and produces a status-named PDF without changing the request.
+- Download and Share are available on Draft and Submitted cards in both the recent dashboard and full request list. Each fetches the latest saved request and pricing and produces the same status-named PDF without changing the request. Share opens a professional recipient/message dialog and calls the authenticated Power Automate Logic Flows connector. The **Repair Estimate - Share by Email (V2)** flow sends the PDF through Office 365 Outlook. Recipient lists support semicolon/comma-separated valid email addresses, and invalid addresses block sending.
 - Previous/Next uses server page tokens; dashboard recent list and full list are different surfaces.
 - Empty/error/loading are explicit. Counts and average are API data, not arbitrary React sample data.
 
@@ -1241,6 +1340,40 @@ pricing breakdown to PDF. Draft PDFs are marked `DRAFT`; filenames contain the
 Dataverse request number (or record ID if no number is returned) and status.
 Only one PDF generation can run at a time; completion and failures are announced.
 Open draft, View estimate and Clone behavior is unchanged.
+The adjacent Share action can be used before or after submission for manager
+verification/approval. It sends the generated PDF, not a live Dataverse link.
+The browser calls `re_EstimateExport` with operation `share`; it does not call
+the Logic Flows connector. The plugin validates the recipients and PDF and
+creates an immutable `re_estimateexport` share queue row. A solution automation
+flow reads that row and sends through its own Office 365 connection. No
+approval record is written, and ordinary app users do not need access to the
+flow connection.
+
+Local evidence: PDF creation/build tests cover Draft and Submitted records;
+mocked browser coverage verifies recipient validation, draft/submitted sending,
+attachment generation and one-operation busy handling. The queue flow definition was validated and started in BLA-America CNO Dev.
+The original direct-invocation flow was replaced because its Logic Flows
+connection ACL required every caller to hold a connection permission. Authenticated test run
+`08584048065810122812075853667CU08` succeeded for both the Office 365 Outlook
+send and Power Apps response actions; it used a safe text attachment sent to
+the connected flow owner's address. A real PDF send remains a release
+acceptance check. The first published app registration used the generic
+Logic Flows connector without the flow-specific trigger body, so no user click
+reached the flow. The connector was corrected with `pa app add flow` using the
+generated `RepairEstimate_SharebyEmail_V2_Service.Run` contract, and the app was
+republished successfully to solution `RepairEstimatorApp`; users must hard
+refresh the player before retrying.
+The Send action now converts `attachmentBase64` with `base64ToBinary` and sets
+`ContentType=application/pdf`; run `08584047892097529730934551885CU19`
+delivered a generated PDF successfully, and resubmission
+`08584047881766537258587977933CU15` succeeded after the flow was added to the
+`RepairEstimatorApp` solution. The Share dialog now presents the file as a
+clear automatic PDF attachment, with recipient validation, contextual message,
+inline delivery errors and responsive mobile actions. The direct Logic Flows
+connector was removed entirely. The app now calls the Dataverse Custom API
+to queue the share, and the existing solution-owned **Send an Email Estimate**
+flow sends it with a service connection. The dialog uses a compact single-column
+layout and maps server/permission failures to concise user-safe messages.
 
 Affected Dataverse tables/columns: no schema or persistence changes. The feature
 reads the existing repair-estimate snapshot and child records through the

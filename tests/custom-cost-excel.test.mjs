@@ -216,13 +216,17 @@ test('Unlisted Part imports unlisted KONE and Non-KONE rows and rejects incomple
   assert.equal(listed.pricingSource, undefined)
   const [blank] = await parse([['UNIT-7', '', '', 'KONE', '00042', 1]])
   assert.equal(blank.pricingSource, undefined)
+  const [unpricedKone] = await parse([
+    ['UNIT-7', 'Gear', '', 'KONE', 'P-1', 1, 12, 0, 'Yes'],
+  ])
+  assert.equal(unpricedKone.sellingPrice, undefined)
   const eightColumns = CUSTOM_COST_EXCEL_HEADERS.material.slice(0, -1)
   assert.equal((await parse([['UNIT-7', 'Pump', '', 'Non-KONE', 'P-1', 1, 5]], eightColumns)).length, 1)
 
   for (const [row, message] of [
     [['UNIT-7', '', '', 'KONE', 'P-1', 1, 12, 30, 'Yes'], /Material Description/],
     [['UNIT-7', 'Gear', '', 'KONE', 'P-1', 1, '', 30, 'Yes'], /Unit Cost is required/],
-    [['UNIT-7', 'Gear', '', 'KONE', 'P-1', 1, 12, '', 'Yes'], /Unit Sell Price is required/],
+
     [['UNIT-7', 'Pump', '', 'Non-KONE', 'P-1', 1, 5, '', 'No'], /always entered manually/],
     [['UNIT-7', 'Pump', '', 'Non-KONE', 'P-1', 1, 5, '', 'Maybe'], /Yes, No or blank/],
   ]) await assert.rejects(() => parse([row]), message)
@@ -231,7 +235,7 @@ test('Unlisted Part imports unlisted KONE and Non-KONE rows and rejects incomple
 })
 
 test('rejects invalid sell prices and untrusted catalog columns while accepting manual Non-KONE price', async () => {
-  for (const price of [0, -1, 1000000001, 0.00000000001, { formula: '1+1', result: 2 }]) {
+  for (const price of [-1, 1000000001, 0.00000000001, { formula: '1+1', result: 2 }]) {
     const bytes = await materialBook([['UNIT-7', '', '', 'KONE', 'P-1', 1, '', price]])
     await assert.rejects(() => readCustomCostExcel(bytes, 'material', 'fr', packageId, equipment, 10), /Ligne 2/)
   }

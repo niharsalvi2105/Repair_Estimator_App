@@ -547,17 +547,17 @@ static class DraftServiceTests
         Assert(loaded.materialLines[0].sellingPrice == 60.1234567891m &&
             loaded.materialLines[0].unitPrice == 49.66248m && loaded.materialLines[0].unitCost == 7.73178m,
             "Selling override roundtrips without changing trusted VK13/cost.");
-        foreach (var invalid in new[] { 0m, -1m, 1000000000.00000000001m, .00000000001m })
+        foreach (var invalid in new[] { -1m, 1000000000.00000000001m, .00000000001m })
         {
             loaded.materialLines[0].sellingPrice = invalid;
             Reject(() => Run(service, loaded), "Selling price");
             loaded = Load(service, loaded);
         }
-        loaded.materialLines[0].sellingPrice = null;
+        loaded.materialLines[0].sellingPrice = 0m;
         Run(service, loaded);
         loaded = Load(service, loaded);
-        Assert(loaded.materialLines[0].sellingPrice == 60.1234567891m,
-            "Old clients omitting override preserve saved selling price.");
+        Assert(loaded.materialLines[0].sellingPrice == null,
+            "Zero selling-price input clears the optional override and restores catalog pricing.");
         loaded.materialLines[0].sellingPrice = loaded.materialLines[0].unitPrice;
         Run(service, loaded);
         loaded = Load(service, loaded);
@@ -645,7 +645,12 @@ static class DraftServiceTests
         Assert(Load(service, input).materialLines.Single().unitCost == 30.1234567891m,
             "Manual Non-KONE rounds entered cost without activating the catalog.");
         input = Load(service, input);
-        foreach (var invalid in new decimal?[] { null, 0m, .00000000001m })
+        input.materialLines[0].sellingPrice = 0m;
+        Run(service, input);
+        Assert(Load(service, input).materialLines.Single().sellingPrice == null,
+            "Zero manual Non-KONE selling price is stored as no override.");
+        input = Load(service, input);
+        foreach (var invalid in new decimal?[] { .00000000001m })
         {
             input.materialLines[0].sellingPrice = invalid;
             Reject(() => Run(service, input), "price");
@@ -725,7 +730,8 @@ static class DraftServiceTests
             row["transactioncurrencyid"] = currency;
             return row;
         };
-        Reject(() => save(), "selling price");
+        Assert(save().GetAttributeValue<decimal?>("re_sellingprice") == null,
+            "Catalog material selling-price override is optional.");
         line.sellingPrice = 12.3456789012m;
         line.uom = "";
         Reject(() => save(), "unit of measure");
@@ -1008,7 +1014,7 @@ static class DraftServiceTests
         manualLine.pricingSource = "package";
         manualLine.partType = "kone";
         manualLine.unitCost = 0;
-        manualLine.sellingPrice = null;
+        manualLine.sellingPrice = 0m;
         Run(service, input);
         var converted = service.Rows[Guid.Parse(manualLine.id)];
         Assert(converted.GetAttributeValue<decimal?>("re_unitcostprecise") == null &&

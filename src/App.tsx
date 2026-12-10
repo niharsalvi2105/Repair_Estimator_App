@@ -20,7 +20,7 @@ import { DashboardMetrics } from './DashboardMetrics'
 import { Settings } from './Settings'
 import { loadSession, type AppSession } from './data/sessionRepository'
 import type { RequestInputs } from './RequestFields'
-import { customCostsError, konePricingConflict, phoneNumberError, pricingUnavailableMessage, statedRateError, submissionErrorMessage } from './data/requestValidation'
+import { customCostsError, konePricingConflict, phoneNumberError, pricingUnavailableMessage, requiredRequestDetailKeys, statedRateError, submissionErrorMessage, validRequestDetail } from './data/requestValidation'
 import type { Market } from './data/estimateQuery'
 import { useUserPreferences } from './useUserPreferences'
 import { UserAvatar } from './UserAvatar'
@@ -847,7 +847,7 @@ function App() {
     save: 'Enregistrer le brouillon', saving: 'Enregistrement…', saved: 'Brouillon enregistré',
     open: 'Ouvrir le brouillon', working: 'Opération en cours…', new: 'Nouveau brouillon',
     warning: 'Des modifications ne sont pas enregistrées. Les abandonner ?',
-    required: 'Renseignez le nom de l’opportunité, le compte, le contact, le courriel du contact, la province, le type d’équipement, le type de travaux, les équipements, les forfaits, la langue et la catégorie de temps.',
+    required: 'Renseignez le nom de l’opportunité, le compte, le contact, le courriel du contact, la province, le type d’équipement, le type de travaux, les détails obligatoires de la demande, les équipements, les forfaits et la catégorie de temps.',
     note: 'Enregistrez un brouillon ou soumettez le devis depuis la vérification finale. La soumission valide les prix et verrouille les modifications, sans envoyer de courriel.',
     error: 'Opération impossible. Vérifiez que le service Dataverse re_DraftEstimate est déployé et que vos autorisations sont suffisantes. En cas de conflit ou de délai dépassé, rechargez le brouillon avant de réessayer.',
     reload: 'Recharger le brouillon', locked: 'La succursale reste fixe. Changer de marché démarre une nouvelle demande.',
@@ -856,7 +856,7 @@ function App() {
     save: 'Save draft', saving: 'Saving…', saved: 'Draft saved',
     open: 'Open draft', working: 'Operation in progress…', new: 'New draft',
     warning: 'There are unsaved changes. Discard them?',
-    required: 'Complete opportunity name, Account, Contact, Contact email, province, equipment type, job type, equipment, packages, proposal language and time category.',
+    required: 'Complete opportunity name, Account, Contact, Contact email, province, equipment type, job type, required request details, equipment, packages and time category.',
     note: 'Save a draft or submit from Review. Submission validates pricing and locks editing; no email is sent.',
     error: 'Operation failed. Check that the Dataverse re_DraftEstimate service is deployed and you have permission. After a conflict or timeout, reload the draft before retrying.',
     reload: 'Reload draft', locked: 'Branch stays fixed. Changing market starts a new request.',
@@ -870,9 +870,9 @@ function App() {
     && selectedAccount?.id && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customerEmail.trim())
     && branchId && equipmentTypeId && jobTypeId && selectedEquipment.length && selectedPackages.length
     && selectedPackages.every((item) => validPackageEquipment(item, selectedEquipment))
-    && requestInputs.re_proposallanguage && requestInputs.re_timecategory
+    && requiredRequestDetailKeys.every(key => validRequestDetail(key, requestInputs)) && requestInputs.re_timecategory
     && selectedBranch?._re_currency_value && draftReferences
-    && !konePricingConflict(materialLines, requestInputs.re_konesparessalespricevk13, language)
+    && !konePricingConflict(materialLines, '', language)
     && !customCostsError(selectedPackages.filter((p) => p.re_iscustompackage).map((p) => p.re_repairpackageid),
       laborLines, materialLines, language))
 
@@ -963,6 +963,7 @@ function App() {
       accountName: selectedAccount?.name ?? '', contactId: selectedContact?.id ?? '',
       fields: Object.entries({
         ...requestInputs,
+        re_konesparessalespricevk13: '',
         re_usetax: requestInputs.re_usetax?.trim() || '0',
         re_freight: requestInputs.re_freight?.trim() || '0',
       }).map(([key, value]) => ({ key, value: value ?? '' })),
@@ -972,11 +973,11 @@ function App() {
         nameFr: item.re_packagenamefr, scopeFr: item.re_proposalscopefr,
         hours: 0, material: 0, isCustom: item.re_iscustompackage, isTimeMaterial: item.re_istimematerial,
         equipmentNumbers: item.equipmentNumbers ?? null, allEquipment: item.equipmentNumbers == null })),
-      laborLines: labor, materialLines: materials.map(line => line.catalogPartId
+      laborLines: labor, materialLines: materials.map(line => (line.catalogPartId
         ? { ...line, markupPercent: line.partType === 'kone' ? 10 : undefined,
           unitCostOverride: line.catalogDetails &&
             (!line.refreshPart || line.unitCost !== (line.catalogDetails.unitCost ?? 0)) ? line.unitCost : undefined }
-        : line),
+        : line)).map(line => line.sellingPrice === 0 ? { ...line, sellingPrice: undefined } : line),
     }
   }
   function validateCostImport(labor: DraftLabor[], materials: DraftMaterial[]) {
@@ -996,7 +997,7 @@ function App() {
     if (draftInFlight.current || submitted || exportDelivery || equipmentBulkBusy) return
     setDraftAttempt(previous => previous + 1)
     setDraftError(''); setDraftNotice('')
-    const koneConflict = konePricingConflict(materialLines, requestInputs.re_konesparessalespricevk13, language)
+    const koneConflict = konePricingConflict(materialLines, '', language)
     if (koneConflict) { setDraftError(koneConflict); setStep(4); return }
     const customError = customCostsError(selectedPackages.filter((p) => p.re_iscustompackage).map((p) => p.re_repairpackageid),
       laborLines, materialLines, language)

@@ -8,7 +8,7 @@ QA, or an external reviewer. It covers every monetary, margin, quantity, pricing
 classification, billing, display, dashboard, and export calculation that can
 affect an estimate.
 
-The authoritative pricing implementation is `PricingEngine` version **2026.15**.
+The authoritative pricing implementation is `PricingEngine` version **2026.16**.
 This document describes source code and local tests; it does **not** prove that the
 matching frontend or assemblies are deployed, that a tenant configuration contains
 the expected rows, or that results match an unavailable original PST/XLSM.
@@ -29,7 +29,7 @@ Do not combine values from different layers as though they are interchangeable.
 
 | Layer | Files | Authority and recomputation rule |
 |---|---|---|
-| Server pricing | `backend-pricing/Pricing/PricingEngine.cs` | Authoritative pricing for `re_calculationversion = 2026.15` |
+| Server pricing | `backend-pricing/Pricing/PricingEngine.cs` | Authoritative pricing for `re_calculationversion = 2026.16` |
 | Loader/reference data | `backend-pricing/Data/EstimateInputLoader.cs`, `ReferenceData.cs` | Resolves exact inputs and effective configuration |
 | Persistence | `backend-pricing/Plugins/CalculationWriter.cs` | Writes server results and aliases to the estimate |
 | Draft snapshots | `backend/DraftPlugin.cs`, `PartCatalog.cs`, `PackageMaterialPricing.cs` | Creates child snapshots used as pricing inputs |
@@ -398,7 +398,7 @@ NS = (NU / (1 - max(MATERIAL_MARGIN_FLOOR, Rec)) when NU > 0, else 0)
      + sum(quantity * custom unit selling price * (1 + applicable tax + freight))
 ```
 
-The 2026.15 engine applies the custom-price contribution to manual and catalog
+The 2026.16 engine applies the custom-price contribution to manual and catalog
 Non-KONE lines with an explicit override. A catalog VK13 without an override
 continues to use the margin formula.
 
@@ -528,8 +528,8 @@ EffectiveUnitSellingPrice = re_sellingprice ?? re_unitpriceprecise
 |---|---|---|
 | Catalog KONE | Precise effective cost | Effective VK13/override with 10% markup |
 | Catalog Non-KONE | Precise effective cost | Custom override if entered, otherwise the Non-KONE margin formula; VK13 remains diagnostic |
-| Unlisted/manual KONE | Positive entered cost | Positive entered selling price with 10% markup |
-| Manual Non-KONE | Positive entered cost rounded to ten decimals | Positive custom price required on Save; historical stored rows without one retain the Non-KONE margin formula |
+| Unlisted/manual KONE | Positive entered cost | Optional positive entered selling price with 10% markup; blank/zero uses the regular margin route |
+| Manual Non-KONE | Positive entered cost rounded to ten decimals | Optional positive custom override; blank/zero uses the Non-KONE margin formula |
 | Package-priced KONE | Package `materialBeforeMarkup` as true cost | Final package `materialCostPerUnit` |
 | Legacy aggregate VK13 | Not an itemized child cost | Header aggregate with configured KONE tax/freight/markup |
 
@@ -990,8 +990,10 @@ The universal Excel-style result would be `$18,181.82`, an understatement of
 
 The app keeps the following routes exclusive:
 
-1. **Itemized/manual KONE:** quantity times effective selling price, then
-   applicable request tax/freight and the approved line markup.
+1. **Itemized/manual KONE:** rows with an available catalog/explicit selling
+   price use quantity times effective selling price, then applicable request
+   tax/freight and the approved line markup. Rows without one remain in the
+   regular margin-priced cost.
 2. **Package-priced KONE:** saved final package material amount. Its package
    reference lines do not add a second cost or sale.
 3. **Legacy aggregate VK13:** aggregate amount times configured KONE

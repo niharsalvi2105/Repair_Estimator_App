@@ -5,6 +5,8 @@ import type { Market } from './data/estimateQuery'
 import { draftOperation } from './data/draftRepository'
 import { choiceOptionSets } from './data/draftChoices'
 import { getDraftChoices } from './data/draftChoiceRepository'
+import { shareErrorMessage, validRecipientList } from './data/estimateShareValidation'
+import { sendEstimateShare } from './data/estimateShare'
 
 const text = {
   en: {
@@ -20,9 +22,22 @@ const text = {
     open: 'Open draft',
     view: 'View estimate',
     download: 'Download',
+    share: 'Share',
     downloading: 'Preparing PDF…',
+    sharing: 'Preparing to share…',
     downloadSuccess: 'PDF download started.',
+    shareSuccess: 'The repair estimate was emailed successfully.',
+    shareDialogTitle: 'Share repair estimate',
+    recipient: 'Recipient email',
+    recipientHelp: 'Separate multiple addresses with semicolons.',
+    subject: 'Subject',
+    message: 'Message',
+    send: 'Send email',
+    sending: 'Sending…',
+    cancel: 'Cancel',
+    recipientInvalid: 'Enter one or more valid email addresses, separated by semicolons.',
     downloadError: 'Could not download the PDF.',
+    shareError: 'Could not share the PDF.',
     automation: 'Submission locked — check automation',
   },
   fr: {
@@ -38,9 +53,22 @@ const text = {
     open: 'Ouvrir le brouillon',
     view: 'Consulter le devis',
     download: 'Télécharger',
+    share: 'Partager',
     downloading: 'Préparation du PDF…',
+    sharing: 'Préparation du partage…',
     downloadSuccess: 'Téléchargement du PDF lancé.',
+    shareSuccess: 'Le devis de réparation a été envoyé par courriel.',
+    shareDialogTitle: 'Partager le devis de réparation',
+    recipient: 'Adresse du destinataire',
+    recipientHelp: 'Séparez plusieurs adresses par des points-virgules.',
+    subject: 'Objet',
+    message: 'Message',
+    send: 'Envoyer le courriel',
+    sending: 'Envoi…',
+    cancel: 'Annuler',
+    recipientInvalid: 'Saisissez une ou plusieurs adresses courriel valides, séparées par des points-virgules.',
     downloadError: 'Impossible de télécharger le PDF.',
+    shareError: 'Impossible de partager le PDF.',
     automation: 'Soumission verrouillée — vérifier le flux',
   },
 }
@@ -68,8 +96,11 @@ function PagedEstimateList({ language, market, ownerId, onOpen, onClone, busy = 
   const [records, setRecords] = useState<EstimateSummary[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<{ message: string; denied: boolean }>()
-  const [downloadingId, setDownloadingId] = useState<string>()
+  const [pdfAction, setPdfAction] = useState<{ id: string; action: 'download' | 'share' }>()
   const [downloadFeedback, setDownloadFeedback] = useState<{ id: string; error: boolean; message: string }>()
+  const [shareTarget, setShareTarget] = useState<{ id: string; title: string }>()
+  const [shareRecipient, setShareRecipient] = useState('')
+  const [shareMessage, setShareMessage] = useState('')
   const [retry, setRetry] = useState(0)
   const skipToken = tokens[tokens.length - 1]
 
@@ -103,9 +134,9 @@ function PagedEstimateList({ language, market, ownerId, onOpen, onClone, busy = 
     126110001: 'status-pending', 126110002: 'status-submitted', 126110003: 'status-complete',
   }
 
-  async function downloadEstimate(id: string) {
-    if (downloadingId) return
-    setDownloadingId(id)
+  async function exportEstimatePdf(id: string, action: 'download' | 'share') {
+    if (pdfAction) return
+    setPdfAction({ id, action })
     setDownloadFeedback(undefined)
     try {
       const saved = await draftOperation({ mode: 'load', id })
@@ -126,21 +157,50 @@ function PagedEstimateList({ language, market, ownerId, onOpen, onClone, busy = 
       ])
       const currencyCode = await getTransactionCurrencyCode(pricing._transactioncurrencyid_value)
       const pdf = createEstimatePdf(saved, pricing, language, currencyCode, choices)
-      const url = URL.createObjectURL(pdf.output('blob'))
-      const link = document.createElement('a')
-      link.href = url
-      link.download = estimatePdfFilename(saved)
-      document.body.append(link)
-      link.click()
-      link.remove()
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+      const blob = pdf.output('blob')
+      const filename = estimatePdfFilename(saved)
+      if (action === 'share') {
+        const file = new File([blob], filename, { type: 'application/pdf' })
+        const subject = language === 'fr'
+          ? `Devis de réparation à vérifier : ${saved.number || saved.title || saved.id}`
+          : `Repair estimate for review: ${saved.number || saved.title || saved.id}`
+        await sendEstimateShare(file, {
+          estimateId: saved.id,
+          recipient: shareRecipient.trim(),
+          subject,
+          message: shareMessage.trim() || (language === 'fr'
+            ? 'Bonjour,\n\nVeuillez examiner le devis de réparation en pièce jointe et fournir votre approbation.\n\nMerci.'
+            : 'Hello,\n\nPlease review the attached repair estimate and provide your approval.\n\nThank you.'),
+        })
+        setShareTarget(undefined)
+        setDownloadFeedback({ id, error: false, message: t.shareSuccess })
+        return
+      }
+      downloadBlob(blob, filename)
       setDownloadFeedback({ id, error: false, message: t.downloadSuccess })
     } catch (reason) {
       const detail = reason instanceof Error ? reason.message : String(reason)
-      setDownloadFeedback({ id, error: true, message: `${t.downloadError} ${detail}` })
+      setDownloadFeedback({ id, error: true, message: action === 'share'
+        ? shareErrorMessage(reason, language)
+        : `${t.downloadError} ${detail}` })
     } finally {
-      setDownloadingId(undefined)
+      setPdfAction(undefined)
     }
+  }
+
+  function downloadBlob(blob: Blob, filename: string) {
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = filename
+    document.body.append(link)
+    link.click()
+    link.remove()
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }
+
+  function validRecipients(value: string) {
+    return validRecipientList(value)
   }
 
   return (
@@ -193,13 +253,30 @@ function PagedEstimateList({ language, market, ownerId, onOpen, onClone, busy = 
                           {language === 'fr' ? 'Cloner' : 'Clone'}</button>}
                         {[126110000, 126110002].includes(record.re_estimatestatus) && (
                           <button type="button" className="button secondary request-download-button"
-                            disabled={Boolean(downloadingId)} aria-busy={downloadingId === record.re_repairestimateid}
-                            aria-label={`${downloadingId === record.re_repairestimateid ? t.downloading : t.download} ${record.re_estimatename || record.re_repairestimateid}`}
-                            title={t.download} onClick={() => void downloadEstimate(record.re_repairestimateid)}>
+                            disabled={Boolean(pdfAction)} aria-busy={pdfAction?.id === record.re_repairestimateid && pdfAction.action === 'download'}
+                            aria-label={`${pdfAction?.id === record.re_repairestimateid && pdfAction.action === 'download' ? t.downloading : t.download} ${record.re_estimatename || record.re_repairestimateid}`}
+                            title={t.download} onClick={() => void exportEstimatePdf(record.re_repairestimateid, 'download')}>
                             <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false">
                               <path d="M10 2v10m0 0 4-4m-4 4L6 8M3 14v3h14v-3" />
                             </svg>
-                            {downloadingId === record.re_repairestimateid ? t.downloading : t.download}
+                            <span className="request-action-label">{pdfAction?.id === record.re_repairestimateid && pdfAction.action === 'download' ? t.downloading : t.download}</span>
+                          </button>
+                        )}
+                        {[126110000, 126110002].includes(record.re_estimatestatus) && (
+                          <button type="button" className="button secondary request-share-button"
+                            disabled={Boolean(pdfAction)} aria-busy={pdfAction?.id === record.re_repairestimateid && pdfAction.action === 'share'}
+                            aria-label={`${pdfAction?.id === record.re_repairestimateid && pdfAction.action === 'share' ? t.sharing : t.share} ${record.re_estimatename || record.re_repairestimateid}`}
+                            title={t.share} onClick={() => {
+                              setShareRecipient('')
+                              setShareMessage(language === 'fr'
+                                ? 'Bonjour,\n\nVeuillez examiner le devis de réparation en pièce jointe et fournir votre approbation.\n\nMerci.'
+                                : 'Hello,\n\nPlease review the attached repair estimate and provide your approval.\n\nThank you.')
+                              setShareTarget({ id: record.re_repairestimateid, title: record.re_estimatename || record.re_repairestimateid })
+                            }}>
+                            <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false">
+                              <path d="M7 10.5 13 6m-6 3.5 6 4.5M5 12a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Zm10-5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Zm0 11a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z" />
+                            </svg>
+                            <span className="request-action-label">{pdfAction?.id === record.re_repairestimateid && pdfAction.action === 'share' ? t.sharing : t.share}</span>
                           </button>
                         )}
                       </div>
@@ -230,6 +307,61 @@ function PagedEstimateList({ language, market, ownerId, onOpen, onClone, busy = 
           </div>}
         </>
       )}
+      {shareTarget && <div className="modal-backdrop">
+        <form className="app-modal share-estimate-dialog" role="dialog" aria-modal="true" aria-labelledby="share-estimate-title"
+          onSubmit={(event) => {
+            event.preventDefault()
+            if (validRecipients(shareRecipient)) void exportEstimatePdf(shareTarget.id, 'share')
+          }}>
+          <div className="share-dialog-heading">
+            <span className="share-dialog-icon" aria-hidden="true">
+              <svg viewBox="0 0 20 20"><path d="M7 10.5 13 6m-6 3.5 6 4.5M5 12a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Zm10-5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Zm0 11a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z" /></svg>
+            </span>
+            <div>
+              <span className="share-dialog-kicker">{language === 'fr' ? 'VÉRIFICATION ET APPROBATION' : 'REVIEW & APPROVAL'}</span>
+              <h2 id="share-estimate-title">{t.shareDialogTitle}</h2>
+              <p className="field-help">{shareTarget.title}</p>
+            </div>
+          </div>
+          <div className="share-attachment-card">
+            <span className="share-pdf-badge" aria-hidden="true">PDF</span>
+            <div>
+              <strong>{language === 'fr' ? 'Devis joint automatiquement' : 'Estimate attached automatically'}</strong>
+              <span>{language === 'fr'
+                ? 'Le PDF enregistré le plus récent sera envoyé pour vérification et approbation.'
+                : 'The latest saved PDF will be sent for review and approval.'}</span>
+            </div>
+          </div>
+          <label className="field-label">
+            {language === 'fr' ? 'Adresse(s) du destinataire' : 'Recipient email address(es)'}<span className="required">*</span>
+            <input className="text-input" type="text" inputMode="email" required autoFocus
+              placeholder={language === 'fr' ? 'responsable@entreprise.com; approbateur@entreprise.com' : 'manager@company.com; approver@company.com'}
+              aria-describedby="share-recipient-help" aria-invalid={!validRecipients(shareRecipient)}
+              value={shareRecipient} onChange={(event) => setShareRecipient(event.target.value)} />
+          </label>
+          <p id="share-recipient-help" className={shareRecipient && !validRecipients(shareRecipient) ? 'field-error' : 'field-help'}>
+            {shareRecipient && !validRecipients(shareRecipient) ? t.recipientInvalid : t.recipientHelp}
+          </p>
+          <label className="field-label">
+            {language === 'fr' ? 'Message' : 'Message to recipient'}<span className="required">*</span>
+            <textarea className="text-input request-textarea" required rows={6}
+              value={shareMessage} onChange={(event) => setShareMessage(event.target.value)} />
+          </label>
+          {downloadFeedback?.id === shareTarget.id && downloadFeedback.error &&
+            <div className="share-error" role="alert">
+              <strong>{language === 'fr' ? 'Le courriel n’a pas été envoyé' : 'Email was not sent'}</strong>
+              <span>{downloadFeedback.message}</span>
+            </div>}
+          <div className="modal-actions">
+            <button type="button" className="button secondary" disabled={Boolean(pdfAction)}
+              onClick={() => setShareTarget(undefined)}>{t.cancel}</button>
+            <button type="submit" className="button primary"
+              disabled={Boolean(pdfAction) || !validRecipients(shareRecipient) || !shareMessage.trim()}>
+              {pdfAction?.action === 'share' ? t.sending : t.send}
+            </button>
+          </div>
+        </form>
+      </div>}
     </div>
   )
 }

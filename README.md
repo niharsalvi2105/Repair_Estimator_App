@@ -792,15 +792,18 @@ Vendor is no longer an editable/displayed column; existing saved vendor metadata
 is retained and catalog KONE classification remains authoritative.
 
 The **Part number** combobox searches inside part numbers or descriptions,
-supports keyboard selection, and fills the approved description, unit cost,
-unit selling price and UOM. The entered quantity is retained when selecting a
-part; the workbook pricing unit is not an order quantity.
+supports keyboard selection, and fills the approved description, unit cost and
+UOM. Unit Sell Price remains optional and blank/zero means no estimate override;
+catalog VK13 stays a separate read-only source value. The entered quantity is
+retained when selecting a part; the workbook pricing unit is not an order quantity.
 - **KONE**: new rows require a catalog part. Unit cost times quantity contributes
   to material cost; the catalog VK13 price and markup remain a separate selling
   contribution. New rows cannot opt into the old package-amount reference mode.
 - **Non-KONE**: approved catalog selection or manual number, description and
   positive unit cost. When the catalog is unavailable, explicitly choose
   **Use manual entry without catalog** for the existing manual pricing route.
+  A positive Unit Sell Price is used only when explicitly entered; otherwise
+  the existing cost/margin formula applies.
 
 Saved historical rows keep their pricing source:
 - **KONE - package amounts (saved legacy)**: the server snapshots the selected Repair Package's
@@ -822,7 +825,7 @@ Missing or negative package amounts fail explicitly (zero is allowed).
 The `_base` field is never used as a markup or selling amount.
 
 Deploy [package material snapshot columns](backend/package-material-pricing-schema.json),
-then **both** backend assemblies (pricing `2026.6`), then the frontend.
+then **both** backend assemblies (pricing `2026.16`), then the frontend.
 The saved package-amount route is separate from the spare-parts catalog and
 needs no spare-part import or catalog configuration. Do not mix package KONE pricing with
 catalog KONE lines, heuristic legacy KONE lines or the legacy aggregate VK13 price.

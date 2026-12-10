@@ -20,7 +20,7 @@ const fieldLabels: Record<string, readonly [string, string]> = {
   re_timecategory: ['Labor time category', 'Catégorie de temps de travail'],
   re_additionallaborhours: ['Additional labor hours', 'Heures de travail supplémentaires'],
   re_additionalmaterial: ['Additional material', 'Matériaux supplémentaires'],
-  re_additionalmiscellaneous: ['Additional miscellaneous', 'Frais divers supplémentaires'],
+  re_additionalmiscellaneous: ['Misc/Permit/Expenses', 'Divers / permis / dépenses'],
   re_additionalscope: ['Additional scope', 'Portée supplémentaire'],
   re_konesparessalespricevk13: ['KONE spares sales price (VK13)', 'Prix de vente des pièces KONE (VK13)'],
   re_usetax: ['Use tax (%)', 'Taxe d’utilisation (%)'],

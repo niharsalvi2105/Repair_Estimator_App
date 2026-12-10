@@ -257,7 +257,8 @@ namespace RepairEstimator.Plugins.Data
                 var hasCatalogDetails = !string.IsNullOrEmpty(row.GetAttributeValue<string>("re_catalogdetailsjson"));
                 if (mode.HasValue && (hasCatalog || hasCatalogDetails || catalogPrice.HasValue ||
                     (unlistedKone
-                        ? markup != 10m || !ValidMaterialAmount(preciseCost) || !ValidMaterialAmount(overridePrice)
+                        ? markup != 10m || !ValidMaterialAmount(preciseCost) ||
+                            (overridePrice.HasValue && !ValidMaterialAmount(overridePrice))
                         : partType.HasValue || markup.HasValue || (packageReference && (overridePrice.HasValue || preciseCost.HasValue)) ||
                           (!packageReference && ((overridePrice.HasValue && !ValidMaterialAmount(overridePrice)) ||
                             (preciseCost.HasValue && !ValidMaterialAmount(preciseCost)))))))
@@ -276,9 +277,10 @@ namespace RepairEstimator.Plugins.Data
                 var legacyManualKone = !mode.HasValue && !hasCatalog && partType == 126110000 &&
                     row.GetAttributeValue<OptionSetValue>("re_materialsource")?.Value == 126110001;
                 if (legacyManualKone && (!ValidMaterialAmount(preciseCost) ||
-                    !ValidMaterialAmount(overridePrice) || catalogPrice.HasValue || markup != 10m))
+                    (overridePrice.HasValue && !ValidMaterialAmount(overridePrice)) ||
+                    catalogPrice.HasValue || markup != 10m))
                     throw new PricingException("RE-114", "MATERIAL_SNAPSHOT_INVALID");
-                if (hasCatalogDetails && (!pricedCatalog || !(preciseCost > 0) || (partType == 126110000 && markup != 10m)))
+                if (hasCatalogDetails && (!(preciseCost > 0) || (partType == 126110000 && markup != 10m)))
                     throw new PricingException("RE-114", "MATERIAL_SNAPSHOT_INVALID");
                 if (overridePrice.HasValue &&
                     ((!hasCatalog && !unlistedKone && !legacyManualKone && !(!packageReference &&

@@ -251,11 +251,8 @@ function materialRows(sheet: Worksheet, positions: Map<string, number>, language
     const unitCost = importedAmount(costCell, language, rowNumber, !isKone || unlistedKone,
       isKone && !unlistedKone && sellPriceColumn === undefined) ?? 0
     const sellingPrice = sellPriceCell && hasSellPrice
-      ? importedAmount(sellPriceCell, language, rowNumber, true, false, 'Unit Sell Price')
+      ? importedAmount(sellPriceCell, language, rowNumber, false, true, 'Unit Sell Price')
       : undefined
-    if (unlistedKone && sellingPrice === undefined)
-      fail(language, `Row ${rowNumber}: Unit Sell Price is required for an unlisted KONE part.`,
-        `Ligne ${rowNumber} : Unit Sell Price est requis pour une pièce KONE non répertoriée.`)
     if ((!isKone || unlistedKone) && !description)
       fail(language, `Row ${rowNumber}: ${isKone ? 'Unlisted KONE' : 'Non-KONE'} materials require Material Description.`,
         `Ligne ${rowNumber} : les matériaux ${isKone ? 'KONE non répertoriés' : 'Non-KONE'} exigent Material Description.`)
