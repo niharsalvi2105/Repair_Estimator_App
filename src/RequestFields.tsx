@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { decimalInputDisplay } from './data/numberDisplay'
 import { calculateBillingPayments } from './data/billingPayments'
-import { statedRateError } from './data/requestValidation'
+import { requiredRequestDetailKeys, statedRateError } from './data/requestValidation'
 import { getDraftChoices } from './data/draftChoiceRepository'
 import { choiceOptionsForField, type DraftChoices } from './data/draftChoices'
 import { ChoiceSelect } from './ChoiceSelect'
@@ -41,7 +41,7 @@ const costFields = [
   { key: 're_timecategory', en: 'Labor time category', fr: 'Catégorie de temps de travail', choice: true },
   { key: 're_additionallaborhours', en: 'Additional labor hours', fr: 'Heures de travail supplémentaires', type: 'number' },
   { key: 're_additionalmaterial', en: 'Additional material ($)', fr: 'Matériaux supplémentaires ($)', type: 'number' },
-  { key: 're_additionalmiscellaneous', en: 'Additional miscellaneous ($)', fr: 'Frais divers supplémentaires ($)', type: 'number' },
+  { key: 're_additionalmiscellaneous', en: 'Misc/Permit/Expenses ($)', fr: 'Divers / permis / dépenses ($)', type: 'number' },
   { key: 're_additionalscope', en: 'Additional scope', fr: 'Portée supplémentaire', type: 'textarea' },
 ] as const satisfies readonly Field[]
 
@@ -92,15 +92,16 @@ function useDraftChoices(enabled: boolean) {
   return { ...result, retry: () => { setResult(undefined); setAttempt((n) => n + 1) } }
 }
 
-export function RequestFields({ stage, language, value, onChange, readOnly = false, custom = false, currency, errors = {} }: {
+export function RequestFields({ stage, language, value, onChange, readOnly = false, currency, errors = {},
+  marginJustificationRequired = false }: {
   stage: 'request' | 'cost' | 'pricing' | 'partner' | 'labortime'
   language: 'en' | 'fr'
   value: RequestInputs
   onChange: (key: InputKey, value: string) => void
   readOnly?: boolean
-  custom?: boolean
   currency?: string
   errors?: Record<string, string | undefined>
+  marginJustificationRequired?: boolean
 }) {
   const [focusedKey, setFocusedKey] = useState<InputKey>()
   const fields: readonly (Omit<Field, 'key'> & { key: InputKey })[] = {
@@ -155,14 +156,16 @@ export function RequestFields({ stage, language, value, onChange, readOnly = fal
           <button type="button" className="button secondary" onClick={choices.retry}>{fr ? 'Réessayer' : 'Retry'}</button>
         </div>}
       </div>}
-      {fields.filter((field) => field.key !== 're_konesparessalespricevk13' || custom).map((field) => {
+      {fields.filter((field) => field.key !== 're_konesparessalespricevk13').map((field) => {
         const id = `request-${field.key}`
         const key = field.key
         const label = language === 'fr' ? field.fr : field.en
         const rateField = key === 're_statedlaborrate'
         const taxOrFreight = key === 're_usetax' || key === 're_freight'
         const error = errors[id] ?? (rateField ? statedRateError(value[key], language) : undefined)
-        const required = ['re_proposallanguage', 're_timecategory', 're_billingplan'].includes(key)
+        const required = requiredRequestDetailKeys.some(requiredKey => requiredKey === key)
+          || key === 're_timecategory' || key === 're_billingplan' || key === 're_sellprice'
+          || key === 're_margincomments' && marginJustificationRequired
         return (
           <div className="field-label" key={key}>
             <label htmlFor={id}>{label}{required && <span className="required">*</span>}</label>
@@ -172,6 +175,9 @@ export function RequestFields({ stage, language, value, onChange, readOnly = fal
               onChange={(next) => onChange(key, next)} readOnly={readOnly} error={error} required={required} />
             : field.type === 'textarea' ? (
               <textarea id={id} className="text-input request-textarea" value={value[key] ?? ''}
+                aria-required={required}
+                aria-invalid={error ? true : undefined}
+                aria-describedby={error ? `${id}-error` : undefined}
                 onChange={(event) => onChange(key, event.target.value)} readOnly={readOnly} />
             ) : (
               <input id={id} className="text-input" type={field.type ?? 'text'}

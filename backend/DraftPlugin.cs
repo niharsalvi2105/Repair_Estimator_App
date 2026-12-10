@@ -374,7 +374,8 @@ namespace RepairEstimator.Drafts
             {
                 line.unitCost = RoundMaterialAmount(line.unitCost);
                 if (line.unitCostOverride.HasValue) line.unitCostOverride = RoundMaterialAmount(line.unitCostOverride.Value);
-                if (line.sellingPrice.HasValue) line.sellingPrice = RoundMaterialAmount(line.sellingPrice.Value);
+                if (line.sellingPrice == 0m) line.sellingPrice = null;
+                else if (line.sellingPrice.HasValue) line.sellingPrice = RoundMaterialAmount(line.sellingPrice.Value);
             }
             if (input.packages.Count + input.equipment.Count + input.laborLines.Count + input.materialLines.Count > MaxChildOperations)
                 Fail("Draft exceeds the technical processing budget. Split this request into smaller estimates.");

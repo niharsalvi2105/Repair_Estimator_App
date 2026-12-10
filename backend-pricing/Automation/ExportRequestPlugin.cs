@@ -21,6 +21,11 @@ namespace RepairEstimator.Plugins.Automation
         [DataMember] public string runId;
         [DataMember] public string workbookUrl;
         [DataMember] public string receipt;
+        [DataMember] public string recipient;
+        [DataMember] public string subject;
+        [DataMember] public string message;
+        [DataMember] public string filename;
+        [DataMember] public string attachmentBase64;
     }
 
     [DataContract]
@@ -83,6 +88,11 @@ namespace RepairEstimator.Plugins.Automation
                 throw new InvalidPluginExecutionException("RE-148|EXPORT_TRANSACTION_REQUIRED");
             var command = ExportSnapshot.Deserialize<ExportCommand>(local.Context.InputParameters["InputJson"] as string);
             if (command == null) throw new InvalidPluginExecutionException("RE-149|EXPORT_COMMAND_REQUIRED");
+            if (command.operation == "share")
+            {
+                local.Context.OutputParameters["ResultJson"] = ExportSnapshot.Serialize(QueueShare(local, command));
+                return;
+            }
             var authorizedFlowUser = flowUser;
             if (authorizedFlowUser == Guid.Empty)
             {
@@ -106,6 +116,65 @@ namespace RepairEstimator.Plugins.Automation
                 response = Advance(local, command);
             }
             local.Context.OutputParameters["ResultJson"] = ExportSnapshot.Serialize(response);
+        }
+
+        ExportResponse QueueShare(LocalContext local, ExportCommand command)
+        {
+            if (!Guid.TryParse(command.estimateId, out var estimateId) ||
+                string.IsNullOrWhiteSpace(command.recipient) || command.recipient.Length > 1000 ||
+                string.IsNullOrWhiteSpace(command.subject) || command.subject.Length > 300 ||
+                string.IsNullOrWhiteSpace(command.message) || command.message.Length > 10000 ||
+                string.IsNullOrWhiteSpace(command.filename) || command.filename.Length > 200 ||
+                !command.filename.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase) ||
+                string.IsNullOrWhiteSpace(command.attachmentBase64) || command.attachmentBase64.Length > 600000)
+                throw new InvalidPluginExecutionException("RE-149|EXPORT_COMMAND_REQUIRED");
+            var addresses = command.recipient.Split(new[] { ';', ',' }, StringSplitOptions.RemoveEmptyEntries)
+                .Select(value => value.Trim()).Where(value => value.Length > 0).ToList();
+            if (addresses.Count == 0 || addresses.Any(value => value.Length > 320 ||
+                !value.Contains("@") || value.StartsWith("@") || value.EndsWith("@") || value.IndexOf("@") != value.LastIndexOf("@")))
+                throw new InvalidPluginExecutionException("Enter valid recipient email addresses.");
+            byte[] attachment;
+            try { attachment = Convert.FromBase64String(command.attachmentBase64); }
+            catch (FormatException) { throw new InvalidPluginExecutionException("The PDF attachment is invalid."); }
+            if (attachment.Length < 5 || attachment[0] != 0x25 || attachment[1] != 0x50 || attachment[2] != 0x44 ||
+                attachment[3] != 0x46 || attachment[4] != 0x2D)
+                throw new InvalidPluginExecutionException("The attachment must be a PDF.");
+            var header = local.UserService.Retrieve(Names.Estimate.Entity, estimateId,
+                new ColumnSet("ownerid", "re_estimatestatus", "statecode"));
+            if (header.GetAttributeValue<OptionSetValue>("statecode")?.Value != 0)
+                throw new InvalidPluginExecutionException("The estimate is inactive.");
+            var status = header.GetAttributeValue<OptionSetValue>(Names.Estimate.Status)?.Value;
+            if (status != Labels.DraftStatus && status != Labels.SubmittedStatus)
+                throw new InvalidPluginExecutionException("Only draft and submitted estimates can be shared.");
+            var requestId = Guid.NewGuid();
+            var payload = ExportSnapshot.Serialize(new SharePayload {
+                recipient = string.Join(";", addresses),
+                subject = command.subject.Trim(), message = command.message.Trim(),
+                filename = command.filename, attachmentBase64 = command.attachmentBase64
+            });
+            local.Context.SharedVariables[TrustedWrite] = estimateId;
+            var request = new Entity(Table, requestId);
+            request["re_name"] = "Share " + requestId.ToString("D");
+            request["re_estimate"] = new EntityReference(Names.Estimate.Entity, estimateId);
+            request["ownerid"] = header.GetAttributeValue<EntityReference>("ownerid");
+            request["re_submissionkey"] = "share:" + requestId.ToString("D");
+            request["re_revision"] = "share";
+            request["re_payload"] = payload;
+            request["re_payloadhash"] = ExportSnapshot.Hash(payload);
+            request["re_outputmode"] = "share";
+            request["re_deliverystate"] = ExportState.Pending;
+            local.SystemService.Create(request);
+            return Response(request);
+        }
+
+        [DataContract]
+        sealed class SharePayload
+        {
+            [DataMember] public string recipient;
+            [DataMember] public string subject;
+            [DataMember] public string message;
+            [DataMember] public string filename;
+            [DataMember] public string attachmentBase64;
         }
 
         ExportResponse Queue(LocalContext local, ExportCommand command)

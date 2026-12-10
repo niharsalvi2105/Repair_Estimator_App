@@ -1,6 +1,23 @@
 import type { DraftLabor, DraftMaterial } from './draftContract'
 import { isUnlistedKone, materialEntryError } from './customMaterialCosts.ts'
 import { roundDecimal } from './decimalRounding.ts'
+import type { RequestInputs } from '../RequestFields'
+
+export const requiredRequestDetailKeys = [
+  're_supervisor', 're_workcenterrequest', 're_numberoftechs', 're_hasbeenapproved',
+  're_nationalaccount', 're_emergency', 're_customerbudgeted', 're_papertype',
+  're_consultantinvolved', 're_competingbids', 're_proposallanguage',
+] as const satisfies readonly (keyof RequestInputs)[]
+
+export function validRequestDetail(key: (typeof requiredRequestDetailKeys)[number], inputs: RequestInputs): boolean {
+  const value = inputs[key]?.trim()
+  if (!value) return false
+  if (key === 're_numberoftechs') {
+    const count = Number(value)
+    return Number.isInteger(count) && count >= 1 && count <= 3
+  }
+  return true
+}
 
 export function whitespaceOnlyError(value: string | undefined, language: 'en' | 'fr'): string | undefined {
   if (value == null || value.length === 0 || value.trim()) return undefined

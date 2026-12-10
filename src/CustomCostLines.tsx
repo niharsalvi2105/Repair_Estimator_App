@@ -4,7 +4,7 @@ import type { Market } from './data/estimateQuery'
 import type { CostRate } from './data/packageCosts'
 import { getPartCatalog, type CatalogResult } from './data/partCatalogRepository'
 import { MaterialPartSelect } from './MaterialPartSelect'
-import { calculateCustomMaterialTotal, isUnlistedKone, materialEntryError, validCatalogUnitAmount } from './data/customMaterialCosts'
+import { calculateCustomMaterialTotal, hasSellingPriceOverride, isUnlistedKone, materialEntryError, validCatalogUnitAmount } from './data/customMaterialCosts'
 import { LABOR_COLUMNS, editLaborGridHours, laborGridCost, laborGridRows } from './data/laborGrid'
 import type { RequestInputs } from './RequestFields'
 import { CustomCostExcelUpload } from './CustomCostExcelUpload'
@@ -172,13 +172,10 @@ export function CustomCostLines({ language, labor, materials, setLabor, setMater
             const requiresCost = !packagePriced && (line.partType !== 'kone' || preciseCost)
             const catalogCost = line.catalogDetails ? line.catalogDetails.unitCost : line.unitCost
             const catalogPrice = line.unitPrice
-            const sellPrice = line.sellingPrice ?? catalogPrice
             const unitCostErrorId = `material-unit-cost-${line.id}`
             const sellPriceErrorId = `material-sell-price-${line.id}`
-            const sellPriceRequired = !!line.catalogPartId || unlistedKone || line.partType === 'non-kone'
             const sellPriceError = (showValidationErrors || editedMaterialAmounts.has(sellPriceErrorId)) &&
-              (sellPriceRequired ? !validCatalogUnitAmount(sellPrice)
-                : line.sellingPrice != null && !validCatalogUnitAmount(line.sellingPrice))
+              hasSellingPriceOverride(line) && !validCatalogUnitAmount(line.sellingPrice)
             const unitCostError = (showValidationErrors || editedMaterialAmounts.has(unitCostErrorId)) && requiresCost &&
               (preciseCost ? !validCatalogUnitAmount(line.unitCost)
                 : !Number.isFinite(line.unitCost) || line.unitCost <= 0 || line.unitCost > 1000000000)
@@ -207,8 +204,8 @@ export function CustomCostLines({ language, labor, materials, setLabor, setMater
               ? fr ? 'Saisissez un coût unitaire positif (maximum 1 000 000 000 et 10 décimales).'
                 : 'Enter a positive unit cost (maximum 1,000,000,000 and 10 decimal places).'
               : fr ? 'Saisissez un coût unitaire positif.' : 'Enter a positive unit cost.'
-            const sellPriceErrorMessage = fr ? 'Saisissez un prix de vente unitaire positif (maximum 1 000 000 000 et 10 décimales).'
-              : 'Enter a positive unit sell price (maximum 1,000,000,000 and 10 decimal places).'
+            const sellPriceErrorMessage = fr ? 'Saisissez un prix de vente unitaire positif ou nul (maximum 1 000 000 000 et 10 décimales).'
+              : 'Enter a zero or positive unit sell price (maximum 1,000,000,000 and 10 decimal places).'
             return <tr key={line.id} className="custom-material-row" aria-label={`${fr ? 'Matériau' : 'Material'} ${index + 1}`}>
               <td>{equipmentField(line, equipmentNumber => update({ equipmentNumber }))}
                 {packageField(line.id, line.packageId, packageId => update({ packageId }))}
@@ -275,19 +272,20 @@ export function CustomCostLines({ language, labor, materials, setLabor, setMater
               </td>
               <td>{!packagePriced && (preciseCost || line.partType === 'non-kone')
                 ? <><input className="text-input" type="number" aria-label={sellPriceLabel}
-                  required={sellPriceRequired} min={0.0000000001} max={1000000000} step="any" disabled={locked}
+                  min={0} max={1000000000} step="any" disabled={locked}
                   aria-invalid={sellPriceError} aria-describedby={[
                     sellPriceError && `${sellPriceErrorId}-error`, unlistedKone && `${sellPriceErrorId}-help`,
                   ].filter(Boolean).join(' ') || undefined}
-                  value={line.sellingPrice == null
-                    ? (validCatalogUnitAmount(catalogPrice) ? catalogPrice : sellPriceRequired ? 0 : '')
-                    : line.sellingPrice}
+                  value={line.sellingPrice ?? 0}
                   onBlur={event => {
                     const value = Number(event.target.value)
                     if (line.sellingPrice != null && value > 0 && value <= 1000000000)
                       updateAmount(sellPriceErrorId, { sellingPrice: roundDecimal(event.target.value, 10) })
                   }}
-                  onChange={event => updateAmount(sellPriceErrorId, { sellingPrice: event.target.value === '' ? undefined : Number(event.target.value) })} />
+                  onChange={event => {
+                    const value = event.target.value === '' ? 0 : Number(event.target.value)
+                    updateAmount(sellPriceErrorId, { sellingPrice: value === 0 ? undefined : value })
+                  }} />
                   {unlistedKone && <p id={`${sellPriceErrorId}-help`} className="field-help">{fr
                     ? 'Avant la majoration KONE de 10 %.' : 'Before the 10% KONE markup.'}</p>}
                   {line.partType === 'non-kone' && <p className="field-help">{fr

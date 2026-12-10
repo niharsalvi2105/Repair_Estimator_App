@@ -304,6 +304,19 @@ namespace RepairEstimator.Tests
         }
 
         [Fact]
+        public void Missing_itemized_kone_selling_price_uses_regular_margin_formula()
+        {
+            var input = Baseline();
+            input.IsCustomPath = true;
+            input.MaterialLines.Add(new MaterialLineInput {
+                IsKone = true, Quantity = 2, UnitCost = 10, MarkupPercent = 10
+            });
+            var result = PricingEngine.Calculate(input);
+            Assert.Equal(Math.Round(result.TotalTrueCost / (1m - result.RecommendedCmii.Value), 2,
+                MidpointRounding.AwayFromZero), result.SuggestedPriceWithKoneMaterial.Value);
+        }
+
+        [Fact]
         public void Request_material_rates_apply_to_catalog_and_standard_package_costs()
         {
             var input = Baseline();

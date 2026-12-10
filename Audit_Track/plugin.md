@@ -2,20 +2,18 @@
 
 ## 1. Scope and evidence
 
-### CSTM material precision and explicit Non-KONE price (2026.15, local source)
+### Optional CSTM material selling price (2026.16, local source)
 
-Drafts Save requires positive effective selling prices on classified itemized
-materials: catalog VK13 may supply the default, but manual KONE and Non-KONE
-require an entered price. Legacy unclassified rows and package-priced
-references keep their existing contract. Entered prices and unit
-costs normalize to ten decimals, retaining them in the existing precise material
-snapshot columns. Pricing validates these snapshots. For CSTM Non-KONE lines
-with a custom `re_sellingprice`, suggested pricing uses quantity times that
-price plus the line's applicable request tax and freight. Lines without an
-override, including catalog lines displaying VK13, retain the previous
-landed-cost/material-margin-floor formula. Mixed lines use their respective
-routes; itemized KONE retains its existing 10% markup. True cost does not use
-the selling price. Output version is `2026.15`.
+Unit Sell Price is optional for CSTM catalog, manual KONE and manual Non-KONE
+materials. Blank or numeric zero is normalized to no `re_sellingprice` override;
+it is never used as a zero selling amount. A positive entered value remains an
+override and is rounded to ten decimals. Catalog lines continue to use saved
+VK13 through their separate source-price path. Manual/classified lines without
+an override use the regular landed-cost/material-margin route; an itemized
+manual KONE line with no selling price therefore does not receive a special
+KONE selling contribution. An explicit positive override keeps the existing
+itemized KONE 10% markup or the Non-KONE direct-price route. True cost never
+uses the selling-price override. Output version is `2026.16`.
 
 Excel import, UI blur and Drafts Save round entered material cost, cost override
 and selling price to ten decimals, and custom labor hours to two decimals,
@@ -31,12 +29,11 @@ after verifying schema; existing estimates require explicit recalculation.
 No tenant changes or deployment were performed. The labor change requires no
 schema migration; existing `re_estimatelaborline.re_hours` retains two decimals.
 
-Validation evidence: the full local Drafts harness passed, including midpoint
-rounding and Save/Load retention for hours, manual material amounts and catalog
-cost overrides, plus rejection of rounded-zero and raw out-of-range values and
-missing manual Non-KONE selling prices. All 172 synthetic pricing/integration
-cases passed. These checks do not prove tenant schema, plugin registration or
-deployed runtime behavior; legacy unclassified input compatibility is retained.
+Validation evidence: the full local Drafts harness passed, including blank and
+zero optional selling prices, positive override retention, midpoint rounding,
+hours, material costs and catalog overrides. All 173 pricing/integration cases
+and seven focused CSTM browser scenarios passed. These checks do not prove
+tenant schema, plugin registration or deployed runtime behavior.
 
 ### Required estimate Job Type (local source)
 
@@ -184,6 +181,29 @@ claimed.
 
 The existing submitted-estimate flow now contains the redesigned bilingual HTML and renders only the selected language's template segments and repeated-row templates. This changes neither plugin code nor the Submit, pricing, snapshot, locking, registration or export contracts. The flow remains Stopped; actual run duration, email delivery and mail-client rendering have not been verified. See the app and Dataverse references for deployment and acceptance details.
 
+### Estimate PDF sharing queue (local source and Dev API deployed)
+
+`re_EstimateExport` now accepts operation `share` before the export automation
+configuration gate. The caller's normal Dataverse access is used to load the
+estimate, and only Draft/Submitted/active records are accepted. The plugin
+validates semicolon/comma recipients, a PDF filename and valid PDF signature,
+bounded subject/message/base64 payload, then creates a standalone
+`re_estimateexport` row with `re_outputmode=share`, a unique submission key,
+payload hash and Pending state. It does not set `re_exportrequest`, increment
+the estimate lock, recalculate, submit, or change child rows. The outbox lock
+plugin authorizes this trusted create through the existing `re_EstimateExport`
+shared variable.
+
+The existing solution flow **Send an Email Estimate** was converted to read the
+queued payload and send its binary PDF through the verified
+`re_sharedoffice365_16ea3` connection reference. This removes the app caller's
+Logic Flows connection ACL requirement. The existing export lifecycle
+transition API is not used for share rows. Local and Release 175-test
+pricing/export suites passed. A real queued PDF caused solution flow run
+`08584047822008724052513611117CU18` to succeed with an `application/pdf`
+binary attachment. The standalone prototype flows were disabled; this email
+flow remains Active in `RepairEstimatorApp`.
+
 ### Material row identity and selling-price verification
 
 Local Drafts `BuildLines` preserves existing material row IDs but generates a new GUID for each new row; `Load` returns that server ID and `re_sellingprice`. The former frontend ID-only response check could therefore report a missing selling price even when a new row retained it. Local frontend verification now accounts for server-assigned IDs and still rejects mismatched prices. This identifies a source-level cause of false alarms, not the actual persistence result or deployed assembly revision for the reported live draft. No plugin code, registration, schema or assembly was changed for this correction; read-only capability availability does not prove saved prices or calculation behavior. See the app and Dataverse references for local tests, unknown frontend publication status and live acceptance gaps.
@@ -236,7 +256,7 @@ full legacy harness remains blocked earlier by its Account-less `TestChoices`
 fixture. No signed build, deployment or tenant verification occurred.
 ### Unlisted KONE materials (local source, not deployed)
 
-Drafts accepts `pricingSource: "manual"` with `partType: "kone"` for an estimate material without a catalog lookup, source snapshot or VK13 field. The positive manual `unitCost` and `sellingPrice` are limited to 1000000000 and ten decimal places; markup is exactly 10%. The loader validates this separate snapshot shape and prices it as itemized KONE using the existing formula and tax/freight behavior. Manual selling price affects the KONE suggested price, not true cost. Existing package/aggregate KONE exclusions still apply. Deploy the updated signed Drafts and Pricing assemblies with the frontend; no new API registration, permissions or metadata is needed where the pricing fields already exist. No tenant change performed.
+Drafts accepts `pricingSource: "manual"` with `partType: "kone"` for an estimate material without a catalog lookup, source snapshot or VK13 field. Positive `unitCost` and optional positive `sellingPrice` are limited to 1000000000 and ten decimal places; markup is exactly 10%. Blank/zero selling price is stored as no override and uses the regular margin route. A positive selling price affects the KONE suggested price, not true cost. Existing package/aggregate KONE exclusions still apply. Deploy the updated signed Drafts and Pricing assemblies with the frontend; no new API registration, permissions or metadata is needed where the pricing fields already exist. No tenant change performed.
 
 The local unsigned integration test verified Save, Load, changing sell price without changing true cost, the 10% pricing contribution, and rejection of a snapshot carrying a catalog VK13 amount. The focused run passed 59 pricing and integration tests.
 
@@ -604,10 +624,10 @@ round2((total true cost-KONE material cost-Non-KONE landed cost)
 Contribution differs by mutually constrained route:
 
 - Package-priced: final package material cost-per-unit×N, once.
-- Itemized catalog: sum(quantity×saved unit selling price×(1+applicable entered tax+applicable entered freight+markup/100)).
+- Itemized catalog/manual KONE: only rows with an available catalog or explicit unit selling price use sum(quantity×effective unit selling price×(1+applicable entered tax+applicable entered freight+markup/100)); rows without one remain in the regular margin-priced cost.
 - Legacy VK13: entered spares sales price×(1+configured KONE tax+freight+markup).
 
-Mixed incompatible KONE routes, invalid classifications/zero package-reference charges or missing catalog markup/selling price error rather than double-counting.
+Mixed incompatible KONE routes, invalid classifications, zero package-reference charges or missing catalog markup error rather than double-counting. A missing itemized KONE selling price is valid and falls back to the regular margin route.
 
 ### Positive stated labor billing rate
 

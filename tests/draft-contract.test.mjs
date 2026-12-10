@@ -19,7 +19,9 @@ test('selling price is an independent optional catalog snapshot with strict limi
     catalogPartId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', uom: 'PC', markupPercent: 10 }]
   assert.equal(parseDraft(record).materialLines[0].sellingPrice, 25.123456789)
   assert.equal(parseDraft(record).materialLines[0].unitPrice, 20)
-  for (const sellingPrice of [0, -1, Infinity, NaN, '25', 1000000001, .12345678901])
+  assert.equal(parseDraft({ ...record, materialLines: [{ ...record.materialLines[0],
+    sellingPrice: 0 }] }).materialLines[0].sellingPrice, 0)
+  for (const sellingPrice of [-1, Infinity, NaN, '25', 1000000001, .12345678901])
     assert.throws(() => parseDraft({ ...record, materialLines: [{ ...record.materialLines[0], sellingPrice }] }), /snapshot/)
   assert.equal(parseDraft({ ...record, materialLines: [{ ...record.materialLines[0],
     partType: 'non-kone', markupPercent: undefined, catalogPartId: undefined, unitPrice: undefined,

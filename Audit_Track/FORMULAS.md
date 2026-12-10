@@ -1,6 +1,6 @@
 # Repair Estimator formula reference
 
-This reference describes the **current workspace source**, including pricing engine **2026.15** and local manual KONE changes. It is not proof that those assemblies or the matching frontend are deployed. It covers business calculations and their inputs, financial displays, and export calculations; incidental arithmetic for paging, layout, and file limits is intentionally outside scope. The original PST workbook/macros and original sample batch are not available here. Tenant-only formulas, rollups, flow revisions, data values, and original PST parity are not verified by this reference.
+This reference describes the **current workspace source**, including pricing engine **2026.16** and optional CSTM material selling-price overrides. It is not proof that those assemblies or the matching frontend are deployed. It covers business calculations and their inputs, financial displays, and export calculations; incidental arithmetic for paging, layout, and file limits is intentionally outside scope. The original PST workbook/macros and original sample batch are not available here. Tenant-only formulas, rollups, flow revisions, data values, and original PST parity are not verified by this reference.
 
 | File | What it covers |
 |---|---|

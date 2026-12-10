@@ -10,7 +10,7 @@ namespace RepairEstimator.Plugins.Pricing
     /// </summary>
     public static class PricingEngine
     {
-        public const string Version = "2026.15";
+        public const string Version = "2026.16";
 
         public static PricingResult Calculate(EstimateInput i)
         {
@@ -30,7 +30,8 @@ namespace RepairEstimator.Plugins.Pricing
                 i.MaterialLines.Any(m => m.IsPackageReference && (m.IsKone != true || m.UnitCost != 0 ||
                     m.UnitSellingPrice.HasValue || m.MarkupPercent.HasValue || m.TaxApplicable || m.FreightApplicable)))
                 throw new PricingException("RE-111", "PRICING_INPUT_INVALID");
-            if (itemizedKone.Any(m => !m.UnitSellingPrice.HasValue || m.UnitSellingPrice <= 0 ||
+            if (itemizedKone.Any(m => (m.UnitSellingPrice.HasValue &&
+                (m.UnitSellingPrice <= 0 || m.UnitSellingPrice > 1000000000m)) ||
                 !m.MarkupPercent.HasValue || m.MarkupPercent < 0 || m.MarkupPercent > 100 ||
                 decimal.Round(m.MarkupPercent.Value, 2) != m.MarkupPercent.Value) ||
                 i.MaterialLines.Any(m => m.IsKone == false && m.MarkupPercent.HasValue) ||
@@ -134,11 +135,16 @@ namespace RepairEstimator.Plugins.Pricing
                     var selling = packageKone.Count > 0
                         ? packageKone.Sum(x => x.MaterialCostPerUnit * PackageUnits(x, r))
                         : itemizedKone.Count > 0
-                        ? itemizedKone.Sum(m => m.Quantity * m.UnitSellingPrice.Value *
+                        ? itemizedKone.Where(m => m.UnitSellingPrice.HasValue).Sum(m => m.Quantity * m.UnitSellingPrice.Value *
                             (1m + (m.TaxApplicable ? i.UseTaxPct : 0m) + (m.FreightApplicable ? i.FreightPct : 0m) + m.MarkupPercent.Value / 100m))
                         : i.KoneSparesSalesPrice * (1m + p.Get(ParamCode.KoneSparesTax) +
                             p.Get(ParamCode.KoneSparesFreight) + p.Get(ParamCode.KoneSparesMarkup));
-                    r.SuggestedPriceWithKoneMaterial = R2((r.TotalTrueCost - r.KoneMaterialCost - nonKoneCost) /
+                    var pricedKoneCost = packageKone.Count > 0 || itemizedKone.Count == 0
+                        ? r.KoneMaterialCost
+                        : R2(itemizedKone.Where(m => m.UnitSellingPrice.HasValue).Sum(m =>
+                            m.Quantity * m.UnitCost * (1m + (m.TaxApplicable ? i.UseTaxPct : 0m) +
+                                (m.FreightApplicable ? i.FreightPct : 0m))));
+                    r.SuggestedPriceWithKoneMaterial = R2((r.TotalTrueCost - pricedKoneCost - nonKoneCost) /
                         (1m - rec) + selling + nonKoneSelling);
                 }
             }

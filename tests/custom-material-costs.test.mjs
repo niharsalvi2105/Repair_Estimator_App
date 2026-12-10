@@ -29,7 +29,9 @@ test('unlisted Non-KONE part numbers remain valid manual material input', () => 
   assert.equal(materialEntryError(manual, 'en'), undefined)
   assert.equal(customCostsError(['custom'], [], [manual], 'en'), undefined)
   for (const language of ['en', 'fr']) {
-    for (const sellingPrice of [undefined, null, 0, -1])
+    for (const sellingPrice of [undefined, null, 0])
+      assert.equal(materialEntryError({ ...manual, sellingPrice }, language), undefined)
+    for (const sellingPrice of [-1, NaN, Infinity, 1000000001])
       assert.equal(typeof materialEntryError({ ...manual, sellingPrice }, language), 'string')
     assert.equal(materialEntryError({ ...material, partType: 'non-kone', markupPercent: undefined }, language), undefined)
   }
@@ -43,7 +45,8 @@ test('catalog selling override is bounded and does not change cost totals', () =
       assert.equal(materialEntryError({ ...material, sellingPrice }, language), undefined)
       assert.equal(calculateCustomMaterialTotal([{ ...material, sellingPrice }]), 15.46356)
     }
-    for (const sellingPrice of [0, -1, NaN, Infinity, 1000000001, 0.12345678901])
+    assert.equal(materialEntryError({ ...material, sellingPrice: 0 }, language), undefined)
+    for (const sellingPrice of [-1, NaN, Infinity, 1000000001, 0.12345678901])
       assert.ok(materialEntryError({ ...material, sellingPrice }, language))
     assert.ok(materialEntryError({ ...material, sellingPrice: 10, catalogPartId: undefined }, language))
     assert.equal(materialEntryError({ ...material, partType: 'non-kone', catalogPartId: undefined,

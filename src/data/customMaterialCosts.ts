@@ -9,6 +9,10 @@ export function isUnlistedKone(line: DraftMaterial): boolean {
   return line.partType === 'kone' && line.pricingSource === 'manual'
 }
 
+export function hasSellingPriceOverride(line: DraftMaterial): boolean {
+  return line.sellingPrice != null && line.sellingPrice !== 0
+}
+
 export function materialEntryError(line: DraftMaterial, language: 'en' | 'fr'): string | undefined {
   const unlisted = isUnlistedKone(line)
   if (line.catalogPartId || unlisted) {
@@ -20,12 +24,11 @@ export function materialEntryError(line: DraftMaterial, language: 'en' | 'fr'): 
     if (line.catalogDetails?.requiresUom && (!line.uom?.trim() || line.uom.length > 20))
       return language === 'fr' ? 'L’unité de mesure est requise et limitée à 20 caractères.'
         : 'Unit of measure is required and limited to 20 characters.'
-    if (!validCatalogUnitAmount(line.sellingPrice ?? (unlisted ? undefined : line.unitPrice)))
-      return language === 'fr' ? 'Saisissez un prix de vente positif, jusqu’à 1000000000 et 10 décimales.'
-        : 'Enter a positive selling price up to 1000000000 with at most 10 decimal places.'
-  } else if ((line.partType === 'non-kone' && line.pricingSource !== 'package' &&
-    !validCatalogUnitAmount(line.sellingPrice)) || (line.sellingPrice != null &&
-    (line.partType !== 'non-kone' || line.pricingSource === 'package' || !validCatalogUnitAmount(line.sellingPrice))))
+    if (hasSellingPriceOverride(line) && !validCatalogUnitAmount(line.sellingPrice))
+      return language === 'fr' ? 'Saisissez un prix de vente positif ou nul, jusqu’à 1000000000 et 10 décimales.'
+        : 'Enter a zero or positive selling price up to 1000000000 with at most 10 decimal places.'
+  } else if (hasSellingPriceOverride(line) &&
+    (line.partType !== 'non-kone' || line.pricingSource === 'package' || !validCatalogUnitAmount(line.sellingPrice)))
     return language === 'fr' ? 'Saisissez un prix de vente positif, jusqu’à 1000000000 et 10 décimales.'
       : 'Enter a positive selling price up to 1000000000 with at most 10 decimal places.'
   if (line.partType === 'non-kone' && !line.catalogPartId && !validCatalogUnitAmount(line.unitCost))

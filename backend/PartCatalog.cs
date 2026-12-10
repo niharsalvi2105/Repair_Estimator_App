@@ -362,9 +362,8 @@ namespace RepairEstimator.Drafts
             Guid catalogId;
             var hasCatalog = !string.IsNullOrEmpty(line.catalogPartId);
             var manualKone = line.pricingSource == "manual" && type == 126110000;
-            if (manualKone && (hasCatalog || line.refreshPart || line.unitPrice.HasValue ||
-                !Amount(line.sellingPrice, 10, true)))
-                Fail("Manual KONE requires a positive selling price up to 1000000000 with at most ten decimals, without catalog pricing.");
+            if (manualKone && (hasCatalog || line.refreshPart || line.unitPrice.HasValue))
+                Fail("Manual KONE must not contain catalog pricing.");
             if (!Guid.TryParse(line.catalogPartId, out catalogId) && hasCatalog) Fail("Invalid catalog part ID.");
             var sameCatalog = previous != null && hasCatalog &&
                 previous.GetAttributeValue<EntityReference>("re_sparepart")?.Id == catalogId && !line.refreshPart;
@@ -465,12 +464,7 @@ namespace RepairEstimator.Drafts
                 row["re_sellingprice"] = line.sellingPrice.Value;
             }
             else
-                row["re_sellingprice"] = sameCatalog ? previous.GetAttributeValue<decimal?>("re_sellingprice") : null;
-            if (!hasCatalog && type == 126110001 && !Amount(line.sellingPrice, 10, true))
-                Fail("A positive selling price is required for manual Non-KONE material.");
-            if (hasCatalog && !Amount(row.GetAttributeValue<decimal?>("re_sellingprice") ??
-                row.GetAttributeValue<decimal?>("re_unitpriceprecise"), 10, true))
-                Fail("Complete the missing or invalid selling price in estimate currency before saving.");
+                row["re_sellingprice"] = null;
             return row.GetAttributeValue<decimal>("re_unitcostprecise");
         }
     }

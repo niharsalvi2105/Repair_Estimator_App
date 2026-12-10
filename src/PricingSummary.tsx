@@ -37,23 +37,36 @@ type Props = {
   canCalculate: boolean
   calculationError?: string
   loadPricing?: (id: string, version: string, refresh?: boolean) => Promise<PricingRecord>
+  onResult?: (row: PricingRecord | undefined) => void
 }
 
 export function PricingSummary({ id, version, dirty, language, currencies, submitted = false,
-  calculate, calculating, canCalculate, calculationError, loadPricing = getSavedPricing }: Props) {
+  calculate, calculating, canCalculate, calculationError, loadPricing = getSavedPricing, onResult }: Props) {
   const [result, setResult] = useState<{ id: string; version: string; row?: PricingRecord; error?: string }>()
   const [retry, setRetry] = useState(0)
   useEffect(() => {
-    if (!version) return
+    if (!version) {
+      onResult?.(undefined)
+      return
+    }
+    onResult?.(undefined)
     let active = true
     loadPricing(id, version, retry > 0).then(
-      (row) => { if (active) setResult({ id, version, row }) },
+      (row) => {
+        if (active) {
+          setResult({ id, version, row })
+          onResult?.(row)
+        }
+      },
       (reason: unknown) => {
-        if (active) setResult({ id, version, error: reason instanceof Error ? reason.message : String(reason) })
+        if (active) {
+          setResult({ id, version, error: reason instanceof Error ? reason.message : String(reason) })
+          onResult?.(undefined)
+        }
       },
     )
     return () => { active = false }
-  }, [id, version, retry, loadPricing])
+  }, [id, version, retry, loadPricing, onResult])
   const fr = language === 'fr'
   const t = fr ? {
     title: 'Résumé des prix et du CMII', subtitle: 'Résultats enregistrés du calcul Dataverse. Aucun calcul dans le navigateur.',
