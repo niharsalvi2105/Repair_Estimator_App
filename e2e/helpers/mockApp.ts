@@ -1,8 +1,16 @@
+import type { Page, Route } from '@playwright/test'
+
 // Offline Dataverse stand-ins for UI flow specs. Each module the app imports for data
 // is replaced in the browser, so no Power Apps sign-in or tenant is needed.
-const js = (route, body) => route.fulfill({ contentType: 'application/javascript', body })
+const js = (route: Route, body: string) => route.fulfill({ contentType: 'application/javascript', body })
 
-export async function mockApp(page, { language = 'en', theme = 'light', role = 'admin' } = {}) {
+type MockOptions = {
+  language?: 'en' | 'fr'
+  theme?: 'light' | 'dark'
+  role?: string
+}
+
+export async function mockApp(page: Page, { language = 'en', theme = 'light', role = 'admin' }: MockOptions = {}) {
   await page.route('**/src/data/draftChoiceRepository.ts*', (route) => js(route, `
     export async function getDraftChoices() {
       const set = (...labels) => labels.map(([en, fr], i) => ({ value: 126110000 + i, en, fr }));
