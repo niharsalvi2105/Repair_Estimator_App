@@ -9,6 +9,7 @@ export async function mockApp(page, { language = 'en', theme = 'light', role = '
       const yesNo = set(['Yes','Oui'], ['No','Non']);
       const yesNoUnknown = set(['Yes','Oui'], ['No','Non'], ['Unknown','Inconnu']);
       return {
+        re_leadsource: set(['Sales Lead Rep','Représentant des ventes'], ['Supervisor','Superviseur'], ['Technician','Technicien']),
         re_workcenterrequest: set(['Route','Tournée'], ['Repair','Réparation']),
         re_hasbeenapproved: yesNoUnknown, re_nationalaccount: yesNoUnknown,
         re_emergency: yesNo, re_customerbudgeted: yesNo, re_consultantinvolved: yesNo,
@@ -40,6 +41,9 @@ export async function mockApp(page, { language = 'en', theme = 'light', role = '
   // Records every save/submit payload on window.__draftCalls for assertions.
   await page.route('**/src/data/draftRepository.ts*', (route) => js(route, `
     export { draftInputs } from '/src/data/draftContract.ts';
+    export async function getRequestorProfile() {
+      return { name: 'Flow Test User', email: 'requestor@example.invalid' };
+    }
     export async function draftOperation(input) {
       (window.__draftCalls ??= []).push(structuredClone(input));
       if (input.mode === 'load' || input.mode === 'clonesource') {

@@ -7,7 +7,7 @@ test.use({ launchOptions: { slowMo } })
 // Each action waits slowMo ms, so allow far more time than the 60s default when slowed.
 test.describe.configure({ timeout: slowMo ? 600000 : 180000 })
 
-const nextButton = (page) => page.locator('.footer-actions .button')
+const nextButton = (page) => page.locator('.footer-actions .footer-next-action')
 const currentStep = (page) => page.locator('.stepper [aria-current="step"] .step-number')
 const pause = (page) => page.waitForTimeout(1500)
 
@@ -79,7 +79,15 @@ function requestDetails(page) {
     expect(await field(key).evaluate((el, name) => el.validity[name], flag)).toBe(true)
     await pause(page)
   }
-  return { field, choice, text, number, rejectedNumber }
+  // Supervisor source leaves name and email empty, so both must be typed.
+  const leadSource = async () => {
+    await centerInView(field('re_leadsource'))
+    await field('re_leadsource').selectOption('126110001')
+    await pause(page)
+    await text('re_leadcontactname', 'Lead Contact')
+    await text('re_leadsourceemail', 'lead@example.invalid')
+  }
+  return { field, choice, text, number, rejectedNumber, leadSource }
 }
 
 test('positive flow: valid data in every field reaches the equipment and packages step', async ({ page }) => {
@@ -93,6 +101,7 @@ test('positive flow: valid data in every field reaches the equipment and package
   await expect(page.locator('#customer-email')).toHaveValue('draft@example.invalid')
 
   const details = requestDetails(page)
+  await details.leadSource()
   await details.text('re_supervisor', 'Test Supervisor')
   await details.choice('re_workcenterrequest')
   await details.number('re_numberoftechs', '2')
@@ -149,27 +158,62 @@ test('negative flow: missing or invalid values show errors until valid data is e
     await pause(page)
   }
 
-  // Proposal language defaults to the app language and is enforced on Save, not Next.
+  // Every required request detail blocks Next. Proposal language defaults to the app language, so clear it.
   const details = requestDetails(page)
-  const language = details.field('re_proposallanguage')
-  await expect(language).not.toHaveValue('')
-  await centerInView(language)
-  await language.selectOption('')
-  await centerInView(page.locator('.draft-save-action'))
-  await page.locator('.draft-save-action').click()
-  const languageError = page.locator('#request-re_proposallanguage-error')
-  await centerInView(languageError)
-  await expect(languageError).toHaveText('Required field.')
-  await expect(language).toHaveAttribute('aria-invalid', 'true')
-  await pause(page)
-  await details.choice('re_proposallanguage')
-  await expect(languageError).toHaveCount(0)
+  await centerInView(details.field('re_proposallanguage'))
+  await details.field('re_proposallanguage').selectOption('')
+  await centerInView(nextButton(page))
+  await nextButton(page).click()
+  await expect(currentStep(page)).toHaveText('1')
 
-  // Number of technicians allows 1-3.
+  const expectError = async (key, message) => {
+    const error = page.locator(`#request-${key}-error`)
+    await centerInView(error)
+    await expect(error).toHaveText(message)
+    await expect(details.field(key)).toHaveAttribute('aria-invalid', 'true')
+    await pause(page)
+  }
+  const cleared = async (key) => {
+    await expect(page.locator(`#request-${key}-error`)).toHaveCount(0)
+    await pause(page)
+  }
+
+  await expectError('re_leadsource', 'Select a lead source.')
+  await centerInView(details.field('re_leadsource'))
+  await details.field('re_leadsource').selectOption('126110001')
+  await cleared('re_leadsource')
+  await expectError('re_leadcontactname', 'Enter the lead source name.')
+  await details.text('re_leadcontactname', 'Lead Contact')
+  await cleared('re_leadcontactname')
+  await expectError('re_leadsourceemail', 'Enter the lead source email.')
+  await details.text('re_leadsourceemail', 'not-an-email')
+  await expectError('re_leadsourceemail', 'Enter a valid email address.')
+  await details.text('re_leadsourceemail', 'lead@example.invalid')
+  await cleared('re_leadsourceemail')
+
+  await expectError('re_supervisor', 'Required field.')
+  await details.text('re_supervisor', 'Test Supervisor')
+  await cleared('re_supervisor')
+
+  await expectError('re_workcenterrequest', 'Required field.')
+  await details.choice('re_workcenterrequest')
+  await cleared('re_workcenterrequest')
+
+  // Number of technicians must be a whole number from 1 to 3.
+  await expectError('re_numberoftechs', 'Required field.')
   await details.rejectedNumber('re_numberoftechs', '0', 'rangeUnderflow')
   await details.rejectedNumber('re_numberoftechs', '5', 'rangeOverflow')
   await details.number('re_numberoftechs', '2')
+  await cleared('re_numberoftechs')
 
+  for (const key of ['re_hasbeenapproved', 're_nationalaccount', 're_emergency', 're_customerbudgeted',
+    're_papertype', 're_consultantinvolved', 're_competingbids', 're_proposallanguage']) {
+    await expectError(key, 'Required field.')
+    await details.choice(key)
+    await cleared(key)
+  }
+
+  // Subcontractor cost and Stated rate cost are optional but validated when filled.
   await details.rejectedNumber('re_subcontractorcost', '-5', 'rangeUnderflow')
   await details.number('re_subcontractorcost', '1500')
 
