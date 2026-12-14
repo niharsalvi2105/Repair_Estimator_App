@@ -192,6 +192,10 @@ test('negative flow: missing or invalid values show errors until valid data is e
   await cleared('re_leadsourceemail')
 
   await expectError('re_supervisor', 'Required field.')
+  await details.field('re_supervisor').fill('   ')
+  await centerInView(nextButton(page))
+  await nextButton(page).click()
+  await expectError('re_supervisor', 'Enter a value containing at least one non-whitespace character.')
   await details.text('re_supervisor', 'Test Supervisor')
   await cleared('re_supervisor')
 
