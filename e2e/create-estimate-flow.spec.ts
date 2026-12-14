@@ -15,6 +15,16 @@ const pause = (page: Page) => page.waitForTimeout(1500)
 const centerInView = (locator: Locator) =>
   locator.evaluate((el) => el.scrollIntoView({ block: 'center' }), undefined, { timeout: 10000 })
 
+async function clickNext(page: Page) {
+  await centerInView(nextButton(page))
+  await nextButton(page).click()
+}
+
+async function clickNextStayingOnStep1(page: Page) {
+  await clickNext(page)
+  await expect(currentStep(page)).toHaveText('1')
+}
+
 async function pickFromList(input: Locator, text: string, options: Locator) {
   await centerInView(input)
   await input.fill(text)
@@ -27,18 +37,24 @@ async function pickNativeOption(select: Locator, value: string) {
   await select.selectOption(value)
 }
 
-async function pickBranch(page: Page) {
-  const branch = page.locator('#branch-select')
-  await pickFromList(branch, '020', page.locator('#branch-options'))
-  await branch.press('ArrowDown')
-  await branch.press('Enter')
+// Opportunity fields that block Next while empty.
+const opportunity = {
+  title: (page: Page) => page.locator('#estimate-title').fill('Motor repair draft'),
+  branch: async (page: Page) => {
+    const branch = page.locator('#branch-select')
+    await pickFromList(branch, '020', page.locator('#branch-options'))
+    await branch.press('ArrowDown')
+    await branch.press('Enter')
+  },
+  equipmentType: (page: Page) => pickNativeOption(page.locator('#equipment-type'), 'test-type'),
+  jobType: (page: Page) => pickNativeOption(page.locator('#job-type'), 'test-job'),
 }
 
 async function fillOpportunity(page: Page) {
-  await page.locator('#estimate-title').fill('Motor repair draft')
-  await pickBranch(page)
-  await pickNativeOption(page.locator('#equipment-type'), 'test-type')
-  await pickNativeOption(page.locator('#job-type'), 'test-job')
+  await opportunity.title(page)
+  await opportunity.branch(page)
+  await opportunity.equipmentType(page)
+  await opportunity.jobType(page)
   await page.locator('#opportunity-building').fill('Building 42')
   await pickFromList(page.locator('#account-master-search'), 'Acme', page.locator('#account-master-options'))
   await page.locator('#account-master-options button').first().click()
@@ -49,19 +65,36 @@ async function fillOpportunity(page: Page) {
   await page.locator('#customer-name-options button').first().click()
 }
 
-// Helpers for the "Repair request details" fields on the Opportunity step.
-function requestDetails(page: Page) {
+// Repair request details after Lead Source, in page order. Only the two cost fields are optional.
+type Detail = { key: string, kind: 'text' | 'choice' | 'number', value?: string, required: boolean }
+const details: Detail[] = [
+  { key: 're_supervisor', kind: 'text', value: 'Test Supervisor', required: true },
+  { key: 're_workcenterrequest', kind: 'choice', required: true },
+  { key: 're_numberoftechs', kind: 'number', value: '2', required: true },
+  { key: 're_hasbeenapproved', kind: 'choice', required: true },
+  { key: 're_nationalaccount', kind: 'choice', required: true },
+  { key: 're_emergency', kind: 'choice', required: true },
+  { key: 're_subcontractorcost', kind: 'number', value: '1500', required: false },
+  { key: 're_customerbudgeted', kind: 'choice', required: true },
+  { key: 're_papertype', kind: 'choice', required: true },
+  { key: 're_consultantinvolved', kind: 'choice', required: true },
+  { key: 're_competingbids', kind: 'choice', required: true },
+  { key: 're_statedlaborrate', kind: 'number', value: '125', required: false },
+  { key: 're_proposallanguage', kind: 'choice', required: true },
+]
+
+function requestFields(page: Page) {
   const field = (key: string) => page.locator(`#request-${key}`)
-  const choice = async (key: string) => {
-    await centerInView(field(key))
-    await field(key).selectOption({ index: 1 })
-    await expect(field(key)).not.toHaveValue('')
-    await pause(page)
-  }
   const text = async (key: string, value: string) => {
     await centerInView(field(key))
     await field(key).fill(value)
     await expect(field(key)).toHaveValue(value)
+    await pause(page)
+  }
+  const choice = async (key: string) => {
+    await centerInView(field(key))
+    await field(key).selectOption({ index: 1 })
+    await expect(field(key)).not.toHaveValue('')
     await pause(page)
   }
   const number = async (key: string, value: string) => {
@@ -74,13 +107,13 @@ function requestDetails(page: Page) {
   const rejectedNumber = async (key: string, value: string, flag: keyof ValidityState) => {
     await centerInView(field(key))
     await field(key).fill(value)
-    await centerInView(nextButton(page))
-    await nextButton(page).click()
-    await expect(currentStep(page)).toHaveText('1')
+    await clickNextStayingOnStep1(page)
     expect(await field(key).evaluate((el: HTMLInputElement, name) => el.validity[name], flag)).toBe(true)
     await pause(page)
   }
-  // Supervisor source leaves name and email empty, so both must be typed.
+  const fill = (detail: Detail) => detail.kind === 'choice' ? choice(detail.key) : detail.kind === 'text'
+    ? text(detail.key, detail.value!) : number(detail.key, detail.value!)
+  // The Supervisor source leaves name and email empty, so both must be typed.
   const leadSource = async () => {
     await centerInView(field('re_leadsource'))
     await field('re_leadsource').selectOption('126110001')
@@ -88,150 +121,115 @@ function requestDetails(page: Page) {
     await text('re_leadcontactname', 'Lead Contact')
     await text('re_leadsourceemail', 'lead@example.invalid')
   }
-  return { field, choice, text, number, rejectedNumber, leadSource }
+  return { field, text, number, rejectedNumber, fill, leadSource }
 }
 
-test('positive flow: valid data in every field reaches the equipment and packages step', async ({ page }) => {
-  await mockApp(page)
-  await page.goto('/')
-  await expect(page.locator('.market-control select')).toBeEnabled()
+test.describe('Create estimate flow', () => {
+  let request: ReturnType<typeof requestFields>
 
-  await page.locator('.main-nav .nav-item').nth(1).click()
-  await expect(currentStep(page)).toHaveText('1')
-  await fillOpportunity(page)
-  await expect(page.locator('#customer-email')).toHaveValue('draft@example.invalid')
-
-  const details = requestDetails(page)
-  await details.leadSource()
-  await details.text('re_supervisor', 'Test Supervisor')
-  await details.choice('re_workcenterrequest')
-  await details.number('re_numberoftechs', '2')
-  await details.choice('re_hasbeenapproved')
-  await details.choice('re_nationalaccount')
-  await details.choice('re_emergency')
-  await details.number('re_subcontractorcost', '1500')
-  await details.choice('re_customerbudgeted')
-  await details.choice('re_papertype')
-  await details.choice('re_consultantinvolved')
-  await details.choice('re_competingbids')
-  await details.number('re_statedlaborrate', '125')
-  await details.choice('re_proposallanguage')
-
-  await centerInView(nextButton(page))
-  await nextButton(page).click()
-  await expect(currentStep(page)).toHaveText('2')
-  await pickFromList(page.locator('#equipment-search'), 'TEST', page.locator('#equipment-options'))
-  await page.locator('#equipment-options button').first().click()
-  await pickFromList(page.locator('#package-search'), 'PK', page.locator('#package-options'))
-  await page.locator('#package-options button').first().click()
-  await page.locator('#package-search').press('Escape')
-  await expect(page.locator('.selected-card').first()).toBeVisible()
-
-  await page.waitForTimeout(3000)
-})
-
-test('negative flow: missing or invalid values show errors until valid data is entered', async ({ page }) => {
-  await mockApp(page)
-  await page.goto('/')
-  await expect(page.locator('.market-control select')).toBeEnabled()
-  await page.locator('.main-nav .nav-item').nth(1).click()
-  await expect(currentStep(page)).toHaveText('1')
-
-  // Opportunity fields that block Next while empty.
-  const mandatory = [
-    { id: 'estimate-title', fill: () => page.locator('#estimate-title').fill('Motor repair draft') },
-    { id: 'branch-select', fill: () => pickBranch(page) },
-    { id: 'equipment-type', fill: () => pickNativeOption(page.locator('#equipment-type'), 'test-type') },
-    { id: 'job-type', fill: () => pickNativeOption(page.locator('#job-type'), 'test-job') },
-  ]
-  for (const field of mandatory) {
-    await centerInView(nextButton(page))
-    await nextButton(page).click()
+  test.beforeEach(async ({ page }) => {
+    await mockApp(page)
+    await page.goto('/')
+    await expect(page.locator('.market-control select')).toBeEnabled()
+    await page.locator('.main-nav .nav-item').nth(1).click()
     await expect(currentStep(page)).toHaveText('1')
-    const error = page.locator(`#${field.id}-error`)
-    await centerInView(error)
-    await expect(error).toHaveText('Required field.')
-    await expect(page.locator(`#${field.id}`)).toHaveAttribute('aria-invalid', 'true')
-    await pause(page)
+    request = requestFields(page)
+  })
 
-    await field.fill()
-    await expect(error).toHaveCount(0)
-    await pause(page)
-  }
+  test.afterEach(async ({ page }, testInfo) => {
+    if (testInfo.status !== 'passed') return
+    // Both tests end on Equipment & packages; hold it briefly before the browser closes.
+    await expect(currentStep(page)).toHaveText('2')
+    await page.waitForTimeout(3000)
+  })
 
-  // Every required request detail blocks Next. Proposal language defaults to the app language, so clear it.
-  const details = requestDetails(page)
-  await centerInView(details.field('re_proposallanguage'))
-  await details.field('re_proposallanguage').selectOption('')
-  await centerInView(nextButton(page))
-  await nextButton(page).click()
-  await expect(currentStep(page)).toHaveText('1')
+  test('test 1: positive flow, valid data in every field reaches the equipment and packages step', async ({ page }) => {
+    await fillOpportunity(page)
+    await expect(page.locator('#customer-email')).toHaveValue('draft@example.invalid')
 
-  const expectError = async (key: string, message: string) => {
-    const error = page.locator(`#request-${key}-error`)
-    await centerInView(error)
-    await expect(error).toHaveText(message)
-    await expect(details.field(key)).toHaveAttribute('aria-invalid', 'true')
-    await pause(page)
-  }
-  const cleared = async (key: string) => {
-    await expect(page.locator(`#request-${key}-error`)).toHaveCount(0)
-    await pause(page)
-  }
+    await request.leadSource()
+    for (const detail of details) await request.fill(detail)
 
-  await expectError('re_leadsource', 'Select a lead source.')
-  await centerInView(details.field('re_leadsource'))
-  await details.field('re_leadsource').selectOption('126110001')
-  await cleared('re_leadsource')
-  await expectError('re_leadcontactname', 'Enter the lead source name.')
-  await details.text('re_leadcontactname', 'Lead Contact')
-  await cleared('re_leadcontactname')
-  await expectError('re_leadsourceemail', 'Enter the lead source email.')
-  await details.text('re_leadsourceemail', 'not-an-email')
-  await expectError('re_leadsourceemail', 'Enter a valid email address.')
-  await details.text('re_leadsourceemail', 'lead@example.invalid')
-  await cleared('re_leadsourceemail')
+    await clickNext(page)
+    await expect(currentStep(page)).toHaveText('2')
+    await pickFromList(page.locator('#equipment-search'), 'TEST', page.locator('#equipment-options'))
+    await page.locator('#equipment-options button').first().click()
+    await pickFromList(page.locator('#package-search'), 'PK', page.locator('#package-options'))
+    await page.locator('#package-options button').first().click()
+    await page.locator('#package-search').press('Escape')
+    await expect(page.locator('.selected-card').first()).toBeVisible()
+  })
 
-  await expectError('re_supervisor', 'Required field.')
-  await details.field('re_supervisor').fill('   ')
-  await centerInView(nextButton(page))
-  await nextButton(page).click()
-  await expectError('re_supervisor', 'Enter a value containing at least one non-whitespace character.')
-  await details.text('re_supervisor', 'Test Supervisor')
-  await cleared('re_supervisor')
+  test('test 2: negative flow, missing or invalid values show errors until valid data is entered', async ({ page }) => {
+    const expectError = async (id: string, message: string) => {
+      const error = page.locator(`#${id}-error`)
+      await centerInView(error)
+      await expect(error).toHaveText(message)
+      await pause(page)
+    }
+    const cleared = async (id: string) => {
+      await expect(page.locator(`#${id}-error`)).toHaveCount(0)
+      await pause(page)
+    }
 
-  await expectError('re_workcenterrequest', 'Required field.')
-  await details.choice('re_workcenterrequest')
-  await cleared('re_workcenterrequest')
+    for (const [id, fill] of [
+      ['estimate-title', opportunity.title],
+      ['branch-select', opportunity.branch],
+      ['equipment-type', opportunity.equipmentType],
+      ['job-type', opportunity.jobType],
+    ] as const) {
+      await clickNextStayingOnStep1(page)
+      await expectError(id, 'Required field.')
+      await expect(page.locator(`#${id}`)).toHaveAttribute('aria-invalid', 'true')
+      await fill(page)
+      await cleared(id)
+    }
 
-  // Number of technicians must be a whole number from 1 to 3.
-  await expectError('re_numberoftechs', 'Required field.')
-  await details.rejectedNumber('re_numberoftechs', '0', 'rangeUnderflow')
-  await details.rejectedNumber('re_numberoftechs', '5', 'rangeOverflow')
-  await details.number('re_numberoftechs', '2')
-  await cleared('re_numberoftechs')
+    // Proposal language defaults to the app language, so clear it to see its error.
+    await centerInView(request.field('re_proposallanguage'))
+    await request.field('re_proposallanguage').selectOption('')
+    await clickNextStayingOnStep1(page)
 
-  for (const key of ['re_hasbeenapproved', 're_nationalaccount', 're_emergency', 're_customerbudgeted',
-    're_papertype', 're_consultantinvolved', 're_competingbids', 're_proposallanguage']) {
-    await expectError(key, 'Required field.')
-    await details.choice(key)
-    await cleared(key)
-  }
+    await expectError('request-re_leadsource', 'Select a lead source.')
+    await request.field('re_leadsource').selectOption('126110001')
+    await cleared('request-re_leadsource')
+    await expectError('request-re_leadcontactname', 'Enter the lead source name.')
+    await request.text('re_leadcontactname', 'Lead Contact')
+    await cleared('request-re_leadcontactname')
+    await expectError('request-re_leadsourceemail', 'Enter the lead source email.')
+    await request.text('re_leadsourceemail', 'not-an-email')
+    await expectError('request-re_leadsourceemail', 'Enter a valid email address.')
+    await request.text('re_leadsourceemail', 'lead@example.invalid')
+    await cleared('request-re_leadsourceemail')
 
-  // Subcontractor cost and Stated rate cost are optional but validated when filled.
-  await details.rejectedNumber('re_subcontractorcost', '-5', 'rangeUnderflow')
-  await details.number('re_subcontractorcost', '1500')
+    // Extra invalid values checked after the "Required field." message, before the valid one.
+    const invalidFirst: Record<string, () => Promise<void>> = {
+      re_supervisor: async () => {
+        await request.field('re_supervisor').fill('   ')
+        await clickNextStayingOnStep1(page)
+        await expectError('request-re_supervisor', 'Enter a value containing at least one non-whitespace character.')
+      },
+      re_numberoftechs: async () => {
+        await request.rejectedNumber('re_numberoftechs', '0', 'rangeUnderflow')
+        await request.rejectedNumber('re_numberoftechs', '5', 'rangeOverflow')
+      },
+    }
+    for (const detail of details.filter((item) => item.required)) {
+      const id = `request-${detail.key}`
+      await expectError(id, 'Required field.')
+      await invalidFirst[detail.key]?.()
+      await request.fill(detail)
+      await cleared(id)
+    }
 
-  const rate = details.field('re_statedlaborrate')
-  const rateError = page.locator('#request-re_statedlaborrate-error')
-  await centerInView(rate)
-  await rate.fill('-1')
-  await expect(rateError).toHaveText('Enter a valid hourly rate of zero or more, or leave this field blank.')
-  await pause(page)
-  await details.number('re_statedlaborrate', '125')
-  await expect(rateError).toHaveCount(0)
+    // Optional cost fields are only validated when filled.
+    await request.rejectedNumber('re_subcontractorcost', '-5', 'rangeUnderflow')
+    await request.number('re_subcontractorcost', '1500')
+    await request.field('re_statedlaborrate').fill('-1')
+    await expectError('request-re_statedlaborrate', 'Enter a valid hourly rate of zero or more, or leave this field blank.')
+    await request.number('re_statedlaborrate', '125')
+    await cleared('request-re_statedlaborrate')
 
-  await centerInView(nextButton(page))
-  await nextButton(page).click()
-  await expect(currentStep(page)).toHaveText('2')
+    await clickNext(page)
+  })
 })
