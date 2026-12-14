@@ -125,6 +125,13 @@ namespace RepairEstimator.Drafts
     }
 
     [DataContract]
+    public sealed class RequestorProfile
+    {
+        [DataMember] public string name;
+        [DataMember] public string email;
+    }
+
+    [DataContract]
     public sealed class AccountLocationOption
     {
         [DataMember] public string number;
@@ -150,6 +157,15 @@ namespace RepairEstimator.Drafts
         [DataMember] public string operation;
         [DataMember] public string estimateId;
         [DataMember] public string mode;
+        [DataMember] public string filename;
+        [DataMember] public string attachmentBase64;
+    }
+
+    [DataContract]
+    public sealed class SubmissionPdfAttachment
+    {
+        [DataMember] public string filename;
+        [DataMember] public string attachmentBase64;
     }
 
     [DataContract]
@@ -202,6 +218,7 @@ namespace RepairEstimator.Drafts
         [DataMember] public string salesperson;
         [DataMember] public string pricingState;
         [DataMember(EmitDefaultValue = false)] public ExportDelivery exportDelivery;
+        [DataMember(EmitDefaultValue = false)] public SubmissionPdfAttachment submissionPdf;
         [DataMember(EmitDefaultValue = false)] public List<string> contractNumbers;
         [DataMember] public int market;
         [DataMember] public List<Field> fields = new List<Field>();
@@ -219,11 +236,14 @@ namespace RepairEstimator.Drafts
         const string Labor = "re_estimatelaborline";
         const string Material = "re_estimatematerialline";
         const int MaxPayloadBytes = 200000;
+        const int MaxSubmissionPayloadBytes = 900000;
+        const int MaxSubmissionPdfBase64Chars = 600000;
         const int MaxChildOperations = 1000;
         const int DraftStatus = 126110000;
         static readonly string[] TextFields = {
             "re_supervisor", "re_additionalscope", "re_margincomments", "re_prospectaccount",
-            "re_soldto", "re_billto", "re_payer", "re_notesforcttteam"
+            "re_soldto", "re_billto", "re_payer", "re_notesforcttteam",
+            "re_leadcontactname", "re_leadsourceemail"
         };
         static readonly string[] DecimalFields = {
             "re_additionallaborhours", "re_usetax", "re_freight"
@@ -239,7 +259,7 @@ namespace RepairEstimator.Drafts
             {"re_customerbudgeted", "re_yesno"}, {"re_papertype", "re_papertype"},
             {"re_consultantinvolved", "re_yesno"}, {"re_competingbids", "re_competingbidstatus"},
             {"re_proposallanguage", "re_proposallanguagechoice"}, {"re_timecategory", "re_timecateogry"},
-            {"re_billingplan", "re_billingplan"}
+            {"re_billingplan", "re_billingplan"}, {"re_leadsource", "re_re_leadsourcechoice"}
         };
 
         public void Execute(IServiceProvider provider)
@@ -256,9 +276,14 @@ namespace RepairEstimator.Drafts
             bool presetOperation = false;
             bool contractOperation = false;
             bool masterSearchOperation = false;
+            bool requestorOperation = false;
             try
             {
-                var input = Deserialize<Draft>((string)context.InputParameters["InputJson"]);
+                var inputJson = (string)context.InputParameters["InputJson"];
+                var input = Deserialize<Draft>(inputJson, MaxSubmissionPayloadBytes);
+                if (input.mode != "submit" || input.submissionPdf == null)
+                    ValidatePayloadSize(inputJson, MaxPayloadBytes);
+                ValidateSubmissionPdf(input);
                 contractOperation = input.mode == "contractcapabilities" || input.mode == "contractsearch" || input.mode == "contractresolve";
                 if (contractOperation)
                 {
@@ -290,6 +315,13 @@ namespace RepairEstimator.Drafts
                 {
                     context.OutputParameters["ResultJson"] = Serialize(SearchMasterRecords(
                         factory.CreateOrganizationService(context.InitiatingUserId), input));
+                    return;
+                }
+                requestorOperation = input.mode == "requestor";
+                if (requestorOperation)
+                {
+                    context.OutputParameters["ResultJson"] = Serialize(ReadRequestor(
+                        factory.CreateOrganizationService(context.InitiatingUserId), context.InitiatingUserId));
                     return;
                 }
                 dashboardOperation = input.mode == "dashboard";
@@ -325,13 +357,23 @@ namespace RepairEstimator.Drafts
                         var mode = configuration[0].GetAttributeValue<string>("re_outputmode");
                         if (mode != "sample" && mode != "expanded") Fail("RE-146|EXPORT_CONFIGURATION_INVALID");
                         service.Execute(new OrganizationRequest("re_EstimateExport") {
-                            ["InputJson"] = Serialize(new ExportSubmit { operation = "queue", estimateId = id.ToString("D"), mode = mode })
+                            ["InputJson"] = Serialize(new ExportSubmit {
+                                operation = "queue", estimateId = id.ToString("D"), mode = mode,
+                                filename = input.submissionPdf.filename,
+                                attachmentBase64 = input.submissionPdf.attachmentBase64,
+                            })
                         });
                     }
                     else
                     {
-                        trace.Trace("Submission export is disabled; using the existing submission lifecycle.");
-                        Submit(service, id);
+                        Submit(service, id, () =>
+                            service.Execute(new OrganizationRequest("re_EstimateExport") {
+                                ["InputJson"] = Serialize(new ExportSubmit {
+                                    operation = "submissionpdf", estimateId = id.ToString("D"),
+                                    filename = input.submissionPdf.filename,
+                                    attachmentBase64 = input.submissionPdf.attachmentBase64
+                                })
+                            }));
                     }
                 }
                 context.OutputParameters["ResultJson"] = Serialize(Read(service, id));
@@ -342,6 +384,7 @@ namespace RepairEstimator.Drafts
                 trace.Trace("{0} operation failed: {1}", contractOperation ? "Contract equipment" : dashboardOperation ? "Dashboard" : presetOperation ? "Opportunity presets" : catalogOperation ? "Parts catalog" : "Draft", ex);
                 throw new InvalidPluginExecutionException(
                     (contractOperation ? "Contract equipment could not be loaded. " : masterSearchOperation ? "Customer master data could not be loaded. " :
+                        requestorOperation ? "Repair requestor profile could not be loaded. " :
                         dashboardOperation ? "Dashboard could not be loaded. " :
                         choiceOperation ? "Choices could not be loaded. " :
                         catalogOperation ? "Parts catalog could not be loaded. " :
@@ -374,7 +417,8 @@ namespace RepairEstimator.Drafts
             {
                 line.unitCost = RoundMaterialAmount(line.unitCost);
                 if (line.unitCostOverride.HasValue) line.unitCostOverride = RoundMaterialAmount(line.unitCostOverride.Value);
-                if (line.sellingPrice.HasValue) line.sellingPrice = RoundMaterialAmount(line.sellingPrice.Value);
+                if (line.sellingPrice == 0m) line.sellingPrice = null;
+                else if (line.sellingPrice.HasValue) line.sellingPrice = RoundMaterialAmount(line.sellingPrice.Value);
             }
             if (input.packages.Count + input.equipment.Count + input.laborLines.Count + input.materialLines.Count > MaxChildOperations)
                 Fail("Draft exceeds the technical processing budget. Split this request into smaller estimates.");
@@ -746,7 +790,7 @@ namespace RepairEstimator.Drafts
             } while (true);
         }
 
-        static void Submit(IOrganizationService service, Guid id)
+        static void Submit(IOrganizationService service, Guid id, Action beforeSubmit = null)
         {
             var row = service.Retrieve(Estimate, id, new ColumnSet("re_estimatestatus", "re_calculationversion",
                 "re_calculatedon", "re_totaltruecost", "re_suggestedprice", "re_recommendedcmii",
@@ -769,6 +813,7 @@ namespace RepairEstimator.Drafts
             if (row.GetAttributeValue<decimal>("re_cmiivariance") < 0m &&
                 string.IsNullOrWhiteSpace(row.GetAttributeValue<string>("re_margincomments")))
                 Fail("RE-101|MARGIN_COMMENT_REQUIRED");
+            beforeSubmit?.Invoke();
             // This untagged status update runs the calculation plug-in's full submission validation.
             service.Update(new Entity(Estimate, id) {
                 ["re_estimatestatus"] = new OptionSetValue(126110002),
@@ -943,7 +988,8 @@ namespace RepairEstimator.Drafts
                 if (TextFields.Contains(key))
                 {
                     header[key] = Optional(value, new[] { "re_prospectaccount", "re_soldto", "re_billto", "re_payer" }.Contains(key) ? 50 :
-                        key == "re_supervisor" ? 100 : 10000);
+                        key == "re_supervisor" || key == "re_leadcontactname" ? 100 :
+                        key == "re_leadsourceemail" ? 254 : 10000);
                 }
                 else if (ChoiceFields.ContainsKey(key))
                 {
@@ -983,6 +1029,13 @@ namespace RepairEstimator.Drafts
             {
                 if (!header.Contains("re_usetax") || header["re_usetax"] == null) header["re_usetax"] = 0m;
                 if (!header.Contains("re_freight") || header["re_freight"] == null) header["re_freight"] = 0m;
+                var leadSource = header.GetAttributeValue<OptionSetValue>("re_leadsource")?.Value;
+                var leadSourceName = Required(header.GetAttributeValue<string>("re_leadcontactname"), 100, "Lead source name");
+                var leadSourceEmail = Required(header.GetAttributeValue<string>("re_leadsourceemail"), 254, "Lead source email");
+                if (leadSource != 126110000 && leadSource != 126110001 && leadSource != 126110002)
+                    Fail("Lead source is required.");
+                if (!System.Text.RegularExpressions.Regex.IsMatch(leadSourceEmail, @"^[^\s@]+@[^\s@]+\.[^\s@]+$"))
+                    Fail("Lead source email must be a valid email address.");
             }
             foreach (var key in requirePricing ? new[] { "re_proposallanguage", "re_timecategory" } : new[] { "re_proposallanguage" })
                 if (!header.Contains(key) || header[key] == null) Fail("Required input is missing: " + key);
@@ -1348,6 +1401,16 @@ namespace RepairEstimator.Drafts
             return result;
         }
 
+        internal static RequestorProfile ReadRequestor(IOrganizationService service, Guid userId)
+        {
+            var user = service.Retrieve("systemuser", userId, new ColumnSet("fullname", "internalemailaddress"));
+            var name = Required(user.GetAttributeValue<string>("fullname"), 100, "Repair requestor name");
+            var email = Required(user.GetAttributeValue<string>("internalemailaddress"), 254, "Repair requestor email");
+            if (!System.Text.RegularExpressions.Regex.IsMatch(email, @"^[^\s@]+@[^\s@]+\.[^\s@]+$"))
+                Fail("Repair requestor email must be a valid email address.");
+            return new RequestorProfile { name = name, email = email };
+        }
+
         static bool LegacyKone(string vendor, string part)
         {
             return new[] { "KONE", "Spares" }.Any(s => (vendor ?? "").IndexOf(s, StringComparison.OrdinalIgnoreCase) >= 0)
@@ -1456,10 +1519,31 @@ namespace RepairEstimator.Drafts
         static string Optional(string value, int max)
         { if (value != null && value.Length > max) Fail("Text exceeds " + max + " characters."); return string.IsNullOrEmpty(value) ? null : value; }
         static void Fail(string message) { throw new InvalidPluginExecutionException(message); }
+        static void ValidateSubmissionPdf(Draft input)
+        {
+            if (input.mode != "submit") return;
+            if (input.submissionPdf == null) Fail("RE-151|SUBMISSION_PDF_REQUIRED");
+            if (string.IsNullOrWhiteSpace(input.submissionPdf.filename) || input.submissionPdf.filename.Length > 200 ||
+                !input.submissionPdf.filename.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase) ||
+                string.IsNullOrWhiteSpace(input.submissionPdf.attachmentBase64) ||
+                input.submissionPdf.attachmentBase64.Length > MaxSubmissionPdfBase64Chars)
+                Fail("RE-151|SUBMISSION_PDF_INVALID");
+        }
+        static void ValidatePayloadSize(string json, int maxPayloadBytes)
+        {
+            if (json == null || json.Length > maxPayloadBytes || Encoding.UTF8.GetByteCount(json) > maxPayloadBytes)
+                throw new InvalidPluginExecutionException("Draft exceeds the 200000-byte request budget. Split this request into smaller estimates.");
+        }
         internal static T Deserialize<T>(string json)
         {
-            if (json == null || json.Length > MaxPayloadBytes || Encoding.UTF8.GetByteCount(json) > MaxPayloadBytes)
-                throw new InvalidPluginExecutionException("Draft exceeds the 200000-byte request budget. Split this request into smaller estimates.");
+            return Deserialize<T>(json, MaxPayloadBytes);
+        }
+        internal static T Deserialize<T>(string json, int maxPayloadBytes)
+        {
+            if (json == null || json.Length > maxPayloadBytes || Encoding.UTF8.GetByteCount(json) > maxPayloadBytes)
+                throw new InvalidPluginExecutionException(maxPayloadBytes == MaxSubmissionPayloadBytes
+                    ? "Submission with PDF exceeds the 900000-byte request budget."
+                    : "Draft exceeds the 200000-byte request budget. Split this request into smaller estimates.");
             using (var stream = new MemoryStream(Encoding.UTF8.GetBytes(json)))
                 return (T)new DataContractJsonSerializer(typeof(T)).ReadObject(stream);
         }

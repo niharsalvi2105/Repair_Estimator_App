@@ -98,7 +98,9 @@ function displayValue(row: MasterRow, field: MasterField, language: Language): s
   if (field.kind === 'BooleanType') return language === 'fr' ? value ? 'Oui' : 'Non' : value ? 'Yes' : 'No'
   if (typeof value === 'number') {
     return field.options.find((entry) => entry.value === value)?.label
-      ?? new Intl.NumberFormat(language === 'fr' ? 'fr-CA' : 'en-US', { maximumFractionDigits: 10 }).format(value)
+      ?? new Intl.NumberFormat(language === 'fr' ? 'fr-CA' : 'en-US', {
+        minimumFractionDigits: 2, maximumFractionDigits: 2,
+      }).format(value)
   }
   return String(value)
 }

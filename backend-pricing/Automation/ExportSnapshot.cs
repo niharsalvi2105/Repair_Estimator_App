@@ -29,6 +29,13 @@ namespace RepairEstimator.Plugins.Automation
     }
 
     [DataContract]
+    public sealed class ExportPdfAttachment
+    {
+        [DataMember] public string filename;
+        [DataMember] public string attachmentBase64;
+    }
+
+    [DataContract]
     public sealed class ExportPayload
     {
         [DataMember] public string schemaVersion = "1";
@@ -42,6 +49,7 @@ namespace RepairEstimator.Plugins.Automation
         [DataMember] public List<ExportRow> labor;
         [DataMember] public List<ExportRow> materials;
         [DataMember] public List<ExportRow> costs;
+        [DataMember(EmitDefaultValue = false)] public ExportPdfAttachment submissionPdf;
     }
 
     public static class ExportSnapshot
@@ -115,7 +123,8 @@ namespace RepairEstimator.Plugins.Automation
             return row;
         }
 
-        public static ExportPayload Capture(IOrganizationService service, Entity header, Guid submission, string mode)
+        public static ExportPayload Capture(IOrganizationService service, Entity header, Guid submission, string mode,
+            ExportPdfAttachment submissionPdf = null)
         {
             var equipmentNumbers = new Dictionary<Guid, string>();
             Func<string, List<ExportRow>> children = table =>
@@ -142,7 +151,8 @@ namespace RepairEstimator.Plugins.Automation
                 submissionId = submission.ToString("D"), revision = header.RowVersion, mode = mode,
                 header = Row(header), equipment = children(Names.EstimateEquipment.Entity),
                 packages = children(Names.EstimatePackage.Entity), labor = children(Names.EstimateLaborLine.Entity),
-                materials = children(Names.EstimateMaterialLine.Entity), costs = children(Names.EstimateCostLine.Entity)
+                materials = children(Names.EstimateMaterialLine.Entity), costs = children(Names.EstimateCostLine.Entity),
+                submissionPdf = submissionPdf
             };
             if (result.equipment.Count == 0 || result.packages.Count == 0 ||
                 result.equipment.Count + result.packages.Count + result.labor.Count + result.materials.Count + result.costs.Count > MaxRows ||

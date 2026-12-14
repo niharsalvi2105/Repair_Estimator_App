@@ -26,14 +26,19 @@ export type DraftMaterial = {
   pricingSource?: 'package' | 'manual' | null
 }
 export const MAX_DRAFT_BYTES = 200000
+export const MAX_SUBMISSION_BYTES = 900000
+export const MAX_SUBMISSION_PDF_BASE64_CHARS = 600000
 export const MAX_DRAFT_CHILD_OPERATIONS = 1000
 export const EXPORT_DELIVERY_STATES = ['pending', 'generating', 'generated', 'sending', 'accepted', 'completed', 'failed', 'needs-review'] as const
 export type ExportDeliveryState = typeof EXPORT_DELIVERY_STATES[number]
 export type ExportDelivery = { requestId: string; state: ExportDeliveryState; workbookUrl?: string | null }
-export function serializeDraft(input: unknown): string {
+export type SubmissionPdfAttachment = { filename: string; attachmentBase64: string }
+export function serializeDraft(input: unknown, maxBytes = MAX_DRAFT_BYTES): string {
   const json = JSON.stringify(input)
-  if (new TextEncoder().encode(json).length > MAX_DRAFT_BYTES)
-    throw new Error('Draft exceeds the 200000-byte request budget. / Le brouillon dépasse la limite de 200000 octets.')
+  if (new TextEncoder().encode(json).length > maxBytes)
+    throw new Error(maxBytes === MAX_SUBMISSION_BYTES
+      ? 'Submission with PDF exceeds the 900000-byte request budget. / La soumission avec PDF dépasse la limite de 900000 octets.'
+      : 'Draft exceeds the 200000-byte request budget. / Le brouillon dépasse la limite de 200000 octets.')
   return json
 }
 export type DraftRecord = {
@@ -46,6 +51,7 @@ export type DraftRecord = {
   salesperson?: string | null
   pricingState?: string | null
   exportDelivery?: ExportDelivery | null
+  submissionPdf?: SubmissionPdfAttachment
   fields: { key: string; value: string }[]; equipment: DraftEquipment[]; packages: DraftPackage[]
   laborLines?: DraftLabor[]; materialLines?: DraftMaterial[]
 }
@@ -143,7 +149,7 @@ export function parseDraft(value: unknown): DraftRecord {
     (line.pricingSource != null && !['package', 'manual'].includes(line.pricingSource)) ||
     (line.pricingSource != null && (line.catalogPartId != null || line.catalogDetails != null || line.unitPrice != null ||
       line.refreshPart || (isUnlistedKone(line)
-        ? line.markupPercent !== 10 || !validCatalogUnitAmount(line.unitCost) || !validCatalogUnitAmount(line.sellingPrice)
+        ? line.markupPercent !== 10 || !validCatalogUnitAmount(line.unitCost)
         : line.markupPercent != null || (line.pricingSource === 'package'
         ? line.partType !== 'kone' || line.unitCost !== 0
         : line.partType !== 'non-kone')))) ||
@@ -157,9 +163,10 @@ export function parseDraft(value: unknown): DraftRecord {
       line.markupPercent < 0 || line.markupPercent > 100 || Math.round(line.markupPercent * 100) / 100 !== line.markupPercent)) ||
     (line.catalogPartId != null && line.catalogDetails != null &&
       ((line.partType === 'kone' ? line.markupPercent !== 10 : line.markupPercent != null) ||
-       !line.description.trim() || !((line.sellingPrice ?? line.unitPrice ?? 0) > 0))) ||
+       !line.description.trim())) ||
     (line.unitPrice != null && (!Number.isFinite(line.unitPrice) || line.unitPrice < 0 || line.unitPrice > 1000000000)) ||
-    (line.sellingPrice != null && ((!line.catalogPartId && !isUnlistedKone(line) &&
+    (line.sellingPrice != null && line.sellingPrice !== 0 &&
+      ((!line.catalogPartId && !isUnlistedKone(line) &&
       !(line.partType === 'non-kone' && line.pricingSource !== 'package')) ||
       !Number.isFinite(line.sellingPrice) || line.sellingPrice <= 0 || line.sellingPrice > 1000000000 ||
       Number(line.sellingPrice.toFixed(10)) !== line.sellingPrice)) ||
@@ -192,6 +199,7 @@ export function draftInputs(record: DraftRecord): RequestInputs {
 
 export function isRequestInputKey(key: string): key is keyof RequestInputs {
   return [
+    're_leadsource', 're_leadcontactname', 're_leadsourceemail',
     're_supervisor', 're_workcenterrequest', 're_numberoftechs', 're_hasbeenapproved',
     're_nationalaccount', 're_emergency', 're_subcontractorcost', 're_customerbudgeted',
     're_papertype', 're_consultantinvolved', 're_competingbids', 're_statedlaborrate',

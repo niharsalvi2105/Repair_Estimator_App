@@ -2,20 +2,249 @@
 
 ## 1. Scope and evidence
 
-### CSTM material precision and explicit Non-KONE price (2026.15, local source)
+### PR #23 review fixes (local source; not deployed)
 
-Drafts Save requires positive effective selling prices on classified itemized
-materials: catalog VK13 may supply the default, but manual KONE and Non-KONE
-require an entered price. Legacy unclassified rows and package-priced
-references keep their existing contract. Entered prices and unit
-costs normalize to ten decimals, retaining them in the existing precise material
-snapshot columns. Pricing validates these snapshots. For CSTM Non-KONE lines
-with a custom `re_sellingprice`, suggested pricing uses quantity times that
-price plus the line's applicable request tax and freight. Lines without an
-override, including catalog lines displaying VK13, retain the previous
-landed-cost/material-margin-floor formula. Mixed lines use their respective
-routes; itemized KONE retains its existing 10% markup. True cost does not use
-the selling price. Output version is `2026.15`.
+Changes in local source only. No assembly has been built for or registered in
+any environment.
+
+- **Single calculation handoff:** `DraftPlugin.Save()` no longer writes a
+  trailing `re_calculatedon` marker. Execute's untagged `re_numberofequipment`
+  update remains the only pricing handoff per save, which removes the duplicate
+  full recalculation.
+- **Zero catalog price:** `EstimateInputLoader` treats a catalog KONE row with a
+  saved VK13 price of 0 and no selling-price override as having no unit selling
+  price, so the engine uses the margin fallback. Previously it returned
+  `PRICING_INPUT_INVALID`.
+
+Local evidence comes from net8.0 copies of the net462 test projects, run
+unsigned on Linux:
+
+- All pricing tests passed, including the restored single-calculation counts
+  (1/3/3, and 1 for custom lines).
+- The new test `Catalog_KONE_with_zero_saved_VK13_and_no_override_uses_markup_fallback`
+  fails without the loader change and passes with it.
+- The Drafts suite passed after the save-marker assertion was updated to expect
+  no marker.
+
+### Partial Dev assembly rollout (2026-12-14)
+
+The user reported updating both assemblies. Read-only Dev assembly-content
+checks confirmed that `RepairEstimator.Drafts` and `RepairEstimator.Plugins`
+match the current local Release DLLs. Both existing Custom APIs still point to
+their respective plugin types in those assemblies. No ExportLockPlugin steps
+were registered; the live review flow still has no PDF attachment or PDF
+lookup, and the Share flow still subscribes to all export creates.
+
+This is an incomplete rollout, not acceptance. A Submit using the newly
+deployed PDF-only path may mark the request Submitted while the old review
+flow sends an email without the PDF; it may also trigger the incompatible
+Share flow. Do not submit requests or enable the workbook queue until the
+coordinated flow, lock, app and permission rollout is reviewed and verified.
+No live submission, new registration or flow update was performed by this
+inspection. The user reported that nobody submitted a request after the
+assembly update; this was not independently checked against business records.
+
+With explicit user approval, both live flows were then updated surgically
+after clean dry runs that showed no connection-reference changes. The Share flow
+trigger now filters `re_outputmode eq 'share'`. The review flow gained four
+actions: list the unique `submissionpdf` row, fail if it is not exactly one,
+parse its payload, and fail if the PDF filename/content is invalid. The send
+action attaches that PDF and the email body gains escaped Lead Source,
+name and email. Recipients, Cc, trigger, connections and 27 other actions
+were not changed. Both flows were read back as Started with the new trigger
+filter and send dependency. This live patch intentionally omits the local
+generator's estimate `re_exportrequest` expansion and queued-workbook branch,
+because the workbook queue is disabled and that navigation name was not
+verified. ExportLockPlugin steps remain unregistered; Submit does not depend
+on them. No end-to-end submission has yet been verified.
+
+The first live submission (request 0000000171) delivered an email with an
+attachment that would not open: the stored payload was valid (`%PDF-1.3`),
+but the send action received the base64 text instead of PDF bytes. The send
+attachment was changed to `base64ToBinary(...)`, after a dry run showing only
+that one changed field. With user approval, the request's run was resubmitted
+and succeeded. Whether the resent PDF opens must be confirmed by a recipient.
+
+### Lead Source name schema collision and PDF preparation history
+
+Read-only Dev metadata confirmed `re_leadsource` uses global choice
+`re_re_leadsourcechoice`. The local Drafts API and app mappings were corrected
+from `re_leadsourcechoice`; the corrected assembly is deployed in Dev, but the
+corrected app is not.
+Metadata returned English labels only. The active export alternate key was
+also read directly and contains `re_submissionkey`.
+The local review-flow patch falls back to the English Lead Source option label
+when French metadata is absent, consistent with the app and PDF; it has not
+been applied to the live flow.
+An in-memory preview against the current live review definition applied the
+complete local operations to a copy: six added PDF actions and four changed
+existing actions, with trigger and email parameters preserved and no
+top-level dependency cycle. This is not a Power Automate validation or deploy.
+Read-only Dev registration inspection found ten active synchronous
+PreOperation Create/Update steps on the estimate, equipment, package, labor
+and material tables, all at rank 1, and no ExportLockPlugin steps. Ordering
+the proposed locks before these existing plugins requires a coordinated
+registration plan; equal rank does not provide a verified order.
+
+User-provided Dev metadata identifies `re_leadsourcename` as the read-only
+virtual label of the `re_leadsource` choice. The local Drafts API now accepts,
+validates and reads `re_leadcontactname` instead, as do the local app and
+email flow mapping. The user supplied metadata confirming the replacement text
+column is creatable and updatable in Dev. On 2026-12-13 the user reported
+updating the existing Drafts assembly in place with the revised signed DLL.
+The app push subsequently reported success; assembly identity, registration,
+Dev record readback and the clearing issue have not been independently
+verified. The email flow remains a separate deployment.
+The local Release Drafts harness passed, including roundtrip and rejection of
+the virtual field; 84 plugin integration tests passed. These use local fakes,
+not the Dev service.
+
+After the reported Dev assembly update, the user supplied a Submit error from
+DraftPlugin, `RE-151|SUBMISSION_PDF_QUEUE_REQUIRED`. This is the fail-closed
+path when a PDF is supplied but the export queue is not enabled. The response
+reported that no submission was sent; no queue configuration was changed.
+
+Read-only Dev flow inspection found the review email is triggered by Submitted
+status and has no PDF attachment, while the Started share flow consumes export
+row creation using a different payload. Local queue finalization is what
+eventually sets Submitted, and its sending transition requires a workbook
+URL. Queue activation alone cannot establish PDF delivery or finalization;
+submission consumer, flow isolation, lock registrations and permissions are
+still unverified. No activation or email was performed.
+
+The user supplied Dev registration screenshots showing the
+`re_EstimateExport` Custom API implementation under `ExportRequestPlugin`.
+`ExportLockPlugin` has no visible child steps in that view; exact step
+registration and enforcement remain unverified. Keep export disabled.
+Subsequent read-only PAC FetchXML in Dev found the ExportLockPlugin type but
+returned no `sdkmessageprocessingstep` records referencing it as event handler.
+Its required lock steps are therefore a deployment blocker; no registrations
+were changed.
+The existing Share flow filter was previewed only, not applied. After a
+browser metadata request returned HTTP 401, the user supplied a screenshot
+showing the `re_estimateexport_submissionkey` key Active with a column
+displayed as `submissionkey`; the column's logical name is not shown.
+Read-only PAC metadata generation confirmed that the table contains the
+String column `re_submissionkey`; key membership by logical name was not
+independently queried.
+An attachment-only surgical preview of the live review flow was also made;
+it was not applied and does not yet include Lead Source email rendering.
+A local surgical-operation generator now additionally prepares escaped
+bilingual Lead Source details while preserving live routing and connector
+aliases. Sixteen local flow tests passed; the generated operations have not
+been applied or validated in the tenant.
+A read-only connector invocation was denied for the agent user's missing
+connection ACL. The user later reported that a manual test using the review
+flow's same connection read zero matching export rows successfully; access to
+an existing row and its payload has not been demonstrated.
+
+PDF-only submission (plugin assemblies deployed; flows and app not deployed):
+when workbook export is
+disabled, Drafts validates Submit, invokes `re_EstimateExport` with
+`submissionpdf`, then updates status in the same Dataverse transaction.
+ExportRequestPlugin accepts this operation only as a nested Draft Submit with
+matching estimate and PDF. It stores a PDF payload/hash under the existing
+owner-scoped `re_estimateexport`, key `submissionpdf:<estimate-id>`, mode
+`submissionpdf`, state `stored`, without linking the header or starting the
+workbook queue. A duplicate key or invalid PDF fails closed. The review flow
+source reads the unique stored payload and attaches it, while retaining the
+linked workbook-queue path. The current live Share trigger must be isolated
+to `re_outputmode=share` before any submission snapshot is created; live
+review-flow edits must preserve its existing routing and connection bindings.
+Registered locks, caller/flow permissions, existing-row payload access, data
+retention, atomic rollback and end-to-end delivery remain unverified in Dev.
+106 local export/integration tests, the Drafts harness and 46 focused frontend
+and flow tests passed using fakes; no PDF email was sent during preparation.
+Subsequent assembly deployment is recorded above.
+
+After the corrected Lead Source choice mapping, the local Drafts harness,
+87 plugin integration cases, 26 focused choice/email-flow tests, frontend
+build and focused lint passed. These checks do not prove tenant behavior.
+
+The user chose to reject all Draft Submit API calls without a PDF, including
+legacy direct callers, rather than mark them Submitted without a deliverable
+attachment. Local source now returns `RE-151|SUBMISSION_PDF_REQUIRED` before
+draft writes regardless of workbook queue configuration; callers must supply
+the PDF. The focused integration suite passed 87 cases with fake services,
+including missing-PDF rejection for enabled and disabled queue configurations.
+This is a breaking API requirement and is not deployed or tenant-verified.
+
+### Lead Source Save in Dev (user-reported)
+
+Dev returned `Unsupported draft field: re_leadsource` from the existing Drafts
+plugin. Local source includes the field allowlist and validation. A signed
+Release assembly was built locally using the existing key, and the Drafts
+console harness passed. The user reported updating the existing assembly in
+place and then successfully saving/calculating a draft. Assembly identity,
+registration and saved values were not independently read back. The update
+also contains pending PDF-submit logic; export plugin/flow deployment and
+end-to-end PDF email delivery remain unverified.
+
+### CMII variance measured against the suggested selling price (local source; not deployed)
+
+Business decision (pilot): `re_cmiivariance = ActualCMII - SuggestedPriceCMII`,
+where `SuggestedPriceCMII = Round((SuggestedPrice - TrueCost) / SuggestedPrice, 4, AwayFromZero)`.
+Falls back to `Actual - Recommended` only when no positive suggested price exists.
+Reason: the suggested price blends margins (labor/package cost at recommended
+CMII, non-KONE custom material at its Unit Sell Price or material margin floor),
+so comparing the whole job to recommended CMII produced negative variance even
+when Sell > Suggested (e.g. Sell 420,000; Cost 213,802.14; Suggested 322,569.81;
+Recommended 63.21% gave -14.12 pts; now +15.37 pts vs 33.72%). RE-101 margin
+justification (PricingEngine.Validate and DraftPlugin.Submit) now applies only
+when the selling price is below the suggested price. Only `RepairEstimator.Plugins`
+changed (PricingEngine step 31); the Drafts assembly is unchanged. Local evidence:
+177/177 pricing tests incl. a near-cost material scenario above/below suggested,
+and the Draft harness. Existing saved rows keep old variance until re-saved.
+
+### Coherent Draft pricing recalculation (local source; not deployed)
+
+The Drafts Custom API suppresses pricing while it replaces header and child
+snapshots, including the final tagged `re_estimatepath` update. It then writes
+an explicit untagged `re_calculatedon` marker. This invokes the existing synchronous EstimateCalculationPlugin once at the final
+coherent lifecycle point (in addition to any earlier batched attempt), so
+`re_actualcmii`, `re_cmiivariance` and the displayed selling price always belong
+to the same draft version.
+
+This fixes stale margin results after a Draft Save, including the case where a
+larger entered selling price and higher suggested price were displayed with
+Actual CMII/variance calculated from the previous selling price. No formula
+changes, API contract, schema, permissions, registrations or images change.
+The signed Drafts assembly must be updated in place; the existing pricing
+assembly can remain. Local Drafts harness coverage asserts one final
+final coherent calculation per save, plus existing pricing-engine assertions
+cover `Actual = (Sell - TrueCost) / Sell` and `Variance = Actual - Recommended`.
+Source evidence does not prove deployment or live tenant behavior.
+
+### Frontend-only two-decimal display
+
+The UI now renders monetary/cost values to two decimals while continuing to
+send and calculate with existing precise values. No plugin rounding, formula,
+loader, snapshot or persistence contract changed: material prices/costs remain
+ten-decimal capable and labor hours remain governed by the existing two-decimal
+rule.
+
+### Share message payload formatting (local source frontend; plugin unchanged)
+
+The existing `re_EstimateExport` share command continues to require and persist
+the same `message` string, unchanged by plugin validation or schema. The Code
+App now supplies escaped email HTML for that string so the solution Outlook
+flow preserves the user's paragraphs and lists. Raw text remains rejected when
+blank or over 10,000 characters by the existing command contract. No API
+dispatch, registration, permissions, locking, snapshot or export lifecycle
+change is introduced.
+
+### Optional CSTM material selling price (2026.16, local source)
+
+Unit Sell Price is optional for CSTM catalog, manual KONE and manual Non-KONE
+materials. Blank or numeric zero is normalized to no `re_sellingprice` override;
+it is never used as a zero selling amount. A positive entered value remains an
+override and is rounded to ten decimals. Catalog lines continue to use saved
+VK13 through their separate source-price path. Manual/classified lines without
+an override use the regular landed-cost/material-margin route; an itemized
+manual KONE line with no selling price therefore does not receive a special
+KONE selling contribution. An explicit positive override keeps the existing
+itemized KONE 10% markup or the Non-KONE direct-price route. True cost never
+uses the selling-price override. Output version is `2026.16`.
 
 Excel import, UI blur and Drafts Save round entered material cost, cost override
 and selling price to ten decimals, and custom labor hours to two decimals,
@@ -31,12 +260,11 @@ after verifying schema; existing estimates require explicit recalculation.
 No tenant changes or deployment were performed. The labor change requires no
 schema migration; existing `re_estimatelaborline.re_hours` retains two decimals.
 
-Validation evidence: the full local Drafts harness passed, including midpoint
-rounding and Save/Load retention for hours, manual material amounts and catalog
-cost overrides, plus rejection of rounded-zero and raw out-of-range values and
-missing manual Non-KONE selling prices. All 172 synthetic pricing/integration
-cases passed. These checks do not prove tenant schema, plugin registration or
-deployed runtime behavior; legacy unclassified input compatibility is retained.
+Validation evidence: the full local Drafts harness passed, including blank and
+zero optional selling prices, positive override retention, midpoint rounding,
+hours, material costs and catalog overrides. All 173 pricing/integration cases
+and seven focused CSTM browser scenarios passed. These checks do not prove
+tenant schema, plugin registration or deployed runtime behavior.
 
 ### Required estimate Job Type (local source)
 
@@ -184,6 +412,29 @@ claimed.
 
 The existing submitted-estimate flow now contains the redesigned bilingual HTML and renders only the selected language's template segments and repeated-row templates. This changes neither plugin code nor the Submit, pricing, snapshot, locking, registration or export contracts. The flow remains Stopped; actual run duration, email delivery and mail-client rendering have not been verified. See the app and Dataverse references for deployment and acceptance details.
 
+### Estimate PDF sharing queue (local source and Dev API deployed)
+
+`re_EstimateExport` now accepts operation `share` before the export automation
+configuration gate. The caller's normal Dataverse access is used to load the
+estimate, and only Draft/Submitted/active records are accepted. The plugin
+validates semicolon/comma recipients, a PDF filename and valid PDF signature,
+bounded subject/message/base64 payload, then creates a standalone
+`re_estimateexport` row with `re_outputmode=share`, a unique submission key,
+payload hash and Pending state. It does not set `re_exportrequest`, increment
+the estimate lock, recalculate, submit, or change child rows. The outbox lock
+plugin authorizes this trusted create through the existing `re_EstimateExport`
+shared variable.
+
+The existing solution flow **Send an Email Estimate** was converted to read the
+queued payload and send its binary PDF through the verified
+`re_sharedoffice365_16ea3` connection reference. This removes the app caller's
+Logic Flows connection ACL requirement. The existing export lifecycle
+transition API is not used for share rows. Local and Release 175-test
+pricing/export suites passed. A real queued PDF caused solution flow run
+`08584047822008724052513611117CU18` to succeed with an `application/pdf`
+binary attachment. The standalone prototype flows were disabled; this email
+flow remains Active in `RepairEstimatorApp`.
+
 ### Material row identity and selling-price verification
 
 Local Drafts `BuildLines` preserves existing material row IDs but generates a new GUID for each new row; `Load` returns that server ID and `re_sellingprice`. The former frontend ID-only response check could therefore report a missing selling price even when a new row retained it. Local frontend verification now accounts for server-assigned IDs and still rejects mismatched prices. This identifies a source-level cause of false alarms, not the actual persistence result or deployed assembly revision for the reported live draft. No plugin code, registration, schema or assembly was changed for this correction; read-only capability availability does not prove saved prices or calculation behavior. See the app and Dataverse references for local tests, unknown frontend publication status and live acceptance gaps.
@@ -236,7 +487,7 @@ full legacy harness remains blocked earlier by its Account-less `TestChoices`
 fixture. No signed build, deployment or tenant verification occurred.
 ### Unlisted KONE materials (local source, not deployed)
 
-Drafts accepts `pricingSource: "manual"` with `partType: "kone"` for an estimate material without a catalog lookup, source snapshot or VK13 field. The positive manual `unitCost` and `sellingPrice` are limited to 1000000000 and ten decimal places; markup is exactly 10%. The loader validates this separate snapshot shape and prices it as itemized KONE using the existing formula and tax/freight behavior. Manual selling price affects the KONE suggested price, not true cost. Existing package/aggregate KONE exclusions still apply. Deploy the updated signed Drafts and Pricing assemblies with the frontend; no new API registration, permissions or metadata is needed where the pricing fields already exist. No tenant change performed.
+Drafts accepts `pricingSource: "manual"` with `partType: "kone"` for an estimate material without a catalog lookup, source snapshot or VK13 field. Positive `unitCost` and optional positive `sellingPrice` are limited to 1000000000 and ten decimal places; markup is exactly 10%. Blank/zero selling price is stored as no override and uses the regular margin route. A positive selling price affects the KONE suggested price, not true cost. Existing package/aggregate KONE exclusions still apply. Deploy the updated signed Drafts and Pricing assemblies with the frontend; no new API registration, permissions or metadata is needed where the pricing fields already exist. No tenant change performed.
 
 The local unsigned integration test verified Save, Load, changing sell price without changing true cost, the 10% pricing contribution, and rejection of a snapshot carrying a catalog VK13 amount. The focused run passed 59 pricing and integration tests.
 
@@ -425,8 +676,8 @@ Pricing engine source version is **2026.7**. Assembly version `1.0.0.0` does not
 | Open / reload | `load` | Reads stored header/child snapshots; no write |
 | Clone existing request | `clonesource` | Initiating-user read; frontend produces new unsaved copy |
 | Search imported Account / Contact | `accountsearch`, `contactsearch` | Initiating-user read; market-scoped Accounts and Contacts under the selected Account |
-| Submit, disabled export | `submit` -> Save -> calculation -> legacy Submit | Submitted header/time and history after validation; no email |
-| Submit, enabled export | `submit` -> Save -> calculation -> export `queue` | Frozen outbox/header lock; finalization later submits |
+| Submit without PDF, export absent/disabled | `submit` -> Save -> calculation -> legacy Submit | Direct Submit compatibility path; enabled configuration instead rejects with `RE-151|SUBMISSION_PDF_REQUIRED` |
+| Submit with PDF | `submit` -> Save -> calculation -> export `queue` | Requires enabled export configuration; frozen PDF/workbook payload and header lock; finalization later submits |
 | Dashboard metrics | `dashboard` | Initiating-user aggregate read, no pricing calculation |
 | Live choices | `choices` | Choice metadata read |
 | Preset list/save/delete | `presetlist`, `presetsave`, `presetdelete` | Own preset rows only; not a draft save |
@@ -437,6 +688,12 @@ Pricing engine source version is **2026.7**. Assembly version `1.0.0.0` does not
 DraftPlugin requires `IsInTransaction` before dispatch, including its read modes. Ordinary estimate mutations use context UserId service; contract/dashboard/preset/clonesource explicitly use initiating-user scope. Catalog/choices use execution-user service. Registration impersonation therefore matters.
 
 Helpers: [DashboardReader](../backend/DashboardReader.cs), [OpportunityPresets](../backend/OpportunityPresets.cs), [PartCatalog](../backend/PartCatalog.cs), [ContractEquipment](../backend/ContractEquipment.cs), [PackageMaterialPricing](../backend/PackageMaterialPricing.cs).
+
+### Submit PDF attachment (local source; not deployed)
+
+The Drafts request contract accepts optional `submissionPdf` (`filename`, `attachmentBase64`). The app creates it from the saved estimate and saved pricing after Save, then marks the PDF Submitted. With an attachment present, Drafts validates the `.pdf` filename (maximum 200 characters), PDF signature, 600,000-character base64 limit and 900,000-byte request budget; it requires enabled export configuration and otherwise returns `RE-151|SUBMISSION_PDF_QUEUE_REQUIRED` before Submit. Successful requests pass the attachment into `ExportSnapshot.Capture`, where it is stored in the frozen `re_estimateexport.re_payload` snapshot (900,000-byte maximum). The generated `Send_review_email` definition reads this linked payload, fails if the PDF is absent, and attaches it as `application/pdf`. Callers that omit `submissionPdf` use the direct legacy path only when export configuration is absent or disabled; enabled configuration rejects the missing PDF with `RE-151|SUBMISSION_PDF_REQUIRED`.
+
+No Dataverse columns, plugin registration, permissions or workbook-email attachment behavior are added by this source change. Focused Node tests passed 44/44; the frontend build and changed-file ESLint passed; the backend pricing/plugin suite passed 179/179 and the Drafts console harness passed. Coverage includes outbox persistence, disabled-configuration rejection and email attachment mapping. The app, plugin and flow changes have not been deployed or tenant-verified; no real Submit or email was performed.
 
 ## 4. Exact registration matrix (source requirement)
 
@@ -584,7 +841,7 @@ Catalog snapshots: CAD USD cost and price apply approved conversion/uplift in cu
 ```text
 suggested price = round2(total true cost / (1-recommended CMII))
 actual CMII = round4((entered sell price-total true cost)/entered sell price)
-CMII variance = actual CMII-recommended CMII
+CMII variance = actual CMII-suggested price CMII (fallback: recommended CMII)
 ```
 
 Actual only calculated if sell>0. Recommended must0..less than1. Negative actual CMII can be valid but requires below-target justification to submit.
@@ -604,10 +861,10 @@ round2((total true cost-KONE material cost-Non-KONE landed cost)
 Contribution differs by mutually constrained route:
 
 - Package-priced: final package material cost-per-unit×N, once.
-- Itemized catalog: sum(quantity×saved unit selling price×(1+applicable entered tax+applicable entered freight+markup/100)).
+- Itemized catalog/manual KONE: only rows with an available catalog or explicit unit selling price use sum(quantity×effective unit selling price×(1+applicable entered tax+applicable entered freight+markup/100)); rows without one remain in the regular margin-priced cost.
 - Legacy VK13: entered spares sales price×(1+configured KONE tax+freight+markup).
 
-Mixed incompatible KONE routes, invalid classifications/zero package-reference charges or missing catalog markup/selling price error rather than double-counting.
+Mixed incompatible KONE routes, invalid classifications, zero package-reference charges or missing catalog markup error rather than double-counting. A missing itemized KONE selling price is valid and falls back to the regular margin route.
 
 ### Positive stated labor billing rate
 
@@ -775,3 +1032,4 @@ Before rollout:
 | Equipment live preservation-schema and existing-record updates,2026-11-05 | No assembly/API/formula/registration/permissions/export changes; optional Equipment metadata Memo100000 and KOL String100 published | Independent direct attributes and subsequent collection read confirmed deployed types/lengths/write validity after transient post-publish metadata inconsistency. All428,400 source rows staged (320,030 valid;108,370 rejected, including108,366 precision rows and4 duplicate-key rows). Three existing-row batches verified120 Equipment values/GUIDs/unchanged branch/location;45-row repeat read passed with zero writes. Missing contexts168, unverified parents12 and pending319,730 remain; no new Equipment creation or guessed planner/site/Account classification.53 Python tests passed. No updated DLL or app publication |
 | Customer verification acceleration,2026-11-05 | No plugin/API/registration/formula/permission/export change | Four parallel read-only requests use independent API/header state; original exact fields/parent checks and sequential writes retained.500-Account serial/parallel live records matched (8.67s/3.54s read benchmark);1,000-row live accelerated pilot verified38,511 total Accounts with402,694 pending, no inflight rows, Contacts pending.57 Python tests passed; no prepared-contract bypass. No DLL or app publication and no full-import certification |
 | Continuing master verification,2026-11-05 | No plugin/API/registration/permission/export change |41,511 Accounts verified at inspected checkpoint. Ten further Equipment batches verified354 additional existing records (474 total), retaining GUID/branch/location and verified-parent checks.318,730 pending,782 context/44 parent deferrals and108,370 quarantines remain; no Equipment creates or guessed mappings.58 Python tests passed. Contacts, remaining imports and DLL/app/manual-writeback deployment unfinished |
+| Lead Source fields (Dev update user-reported) | Draft API adds `requestor` dispatch using `InitiatingUserId` to read `systemuser.fullname` and `internalemailaddress`; field allowlists include `re_leadsource` choice and `re_leadcontactname`/`re_leadsourceemail` strings. Save/Submit require a supported lead-source choice, nonblank trimmed name, and valid email; optional Dataverse columns preserve legacy rows. | User-provided metadata identified the old name as a read-only virtual choice label and the replacement as writable. The user reported the revised assembly update, and the app push reported success. Flow deployment, saved-value readback, runtime verification and permissions remain pending. |

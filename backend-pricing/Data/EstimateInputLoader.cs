@@ -257,7 +257,8 @@ namespace RepairEstimator.Plugins.Data
                 var hasCatalogDetails = !string.IsNullOrEmpty(row.GetAttributeValue<string>("re_catalogdetailsjson"));
                 if (mode.HasValue && (hasCatalog || hasCatalogDetails || catalogPrice.HasValue ||
                     (unlistedKone
-                        ? markup != 10m || !ValidMaterialAmount(preciseCost) || !ValidMaterialAmount(overridePrice)
+                        ? markup != 10m || !ValidMaterialAmount(preciseCost) ||
+                            (overridePrice.HasValue && !ValidMaterialAmount(overridePrice))
                         : partType.HasValue || markup.HasValue || (packageReference && (overridePrice.HasValue || preciseCost.HasValue)) ||
                           (!packageReference && ((overridePrice.HasValue && !ValidMaterialAmount(overridePrice)) ||
                             (preciseCost.HasValue && !ValidMaterialAmount(preciseCost)))))))
@@ -276,9 +277,10 @@ namespace RepairEstimator.Plugins.Data
                 var legacyManualKone = !mode.HasValue && !hasCatalog && partType == 126110000 &&
                     row.GetAttributeValue<OptionSetValue>("re_materialsource")?.Value == 126110001;
                 if (legacyManualKone && (!ValidMaterialAmount(preciseCost) ||
-                    !ValidMaterialAmount(overridePrice) || catalogPrice.HasValue || markup != 10m))
+                    (overridePrice.HasValue && !ValidMaterialAmount(overridePrice)) ||
+                    catalogPrice.HasValue || markup != 10m))
                     throw new PricingException("RE-114", "MATERIAL_SNAPSHOT_INVALID");
-                if (hasCatalogDetails && (!pricedCatalog || !(preciseCost > 0) || (partType == 126110000 && markup != 10m)))
+                if (hasCatalogDetails && (!(preciseCost > 0) || (partType == 126110000 && markup != 10m)))
                     throw new PricingException("RE-114", "MATERIAL_SNAPSHOT_INVALID");
                 if (overridePrice.HasValue &&
                     ((!hasCatalog && !unlistedKone && !legacyManualKone && !(!packageReference &&
@@ -293,7 +295,8 @@ namespace RepairEstimator.Plugins.Data
                     Vendor = row.GetAttributeValue<string>(Names.EstimateMaterialLine.Vendor),
                     PartNumber = row.GetAttributeValue<string>(Names.EstimateMaterialLine.PartNumber),
                     IsKone = mode.HasValue ? (bool?)(packageReference || unlistedKone) : partType.HasValue ? (bool?)(partType == 126110000) : null,
-                    UnitSellingPrice = overridePrice ?? catalogPrice,
+                    // A zero catalog price is no selling price, so KONE lines use the markup fallback.
+                    UnitSellingPrice = overridePrice ?? (catalogPrice > 0 ? catalogPrice : null),
                     UsesCatalogSellingPrice = pricedCatalog,
                     HasSellingPriceOverride = overridePrice.HasValue,
                     MarkupPercent = markup

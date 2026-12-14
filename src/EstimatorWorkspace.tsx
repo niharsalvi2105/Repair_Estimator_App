@@ -21,7 +21,8 @@ import { submissionDeliveryMessage } from './data/submissionDelivery'
 import { findEquipmentByNumbers, getPackageCostRates } from './data/repairEstimatorRepository'
 import { EQUIPMENT_LOOKUP_BATCH_SIZE } from './data/equipmentPaste'
 import { equipmentDisplayDetails } from './data/equipmentDisplay'
-import { customCostsError, konePricingConflict, phoneNumberError, whitespaceOnlyError } from './data/requestValidation'
+import { customCostsError, konePricingConflict, leadSourceFieldKeys, leadSourceValidationErrors, leadSourceValues, phoneNumberError, requiredRequestDetailKeys, validRequestDetail, whitespaceOnlyError } from './data/requestValidation'
+import { getRequestorProfile } from './data/draftRepository'
 import { PackageCostDetails } from './PackageCostDetails'
 import { calculateAdditionalCost, calculatePackageCost, type CostRate } from './data/packageCosts'
 import { FieldError } from './FieldError'
@@ -148,6 +149,14 @@ export default function EstimatorWorkspace({
   const [preview, setPreview] = useState<{ signature: string; total?: number; error?: string }>()
   const [rateResult, setRateResult] = useState<{ branchId: string; rates?: CostRate[]; error?: string }>()
   const [rateAttempt, setRateAttempt] = useState(0)
+  const [requestorProfileResult, setRequestorProfileResult] = useState<{
+    userId: string; profile?: { name: string; email: string }; error?: string
+  }>()
+  const [requestorProfileAttempt, setRequestorProfileAttempt] = useState(0)
+  const requestorProfile = requestorProfileResult?.userId === session?.userId
+    ? requestorProfileResult?.profile : undefined
+  const requestorProfileError = requestorProfileResult?.userId === session?.userId
+    ? requestorProfileResult?.error ?? '' : ''
   const [equipmentDetails, setEquipmentDetails] = useState<{ branchId: string; records?: Equipment[]; error?: string }>()
   const [equipmentDetailsAttempt, setEquipmentDetailsAttempt] = useState(0)
   const equipmentCache = useRef<{ key: string; rows: Map<string, Promise<Equipment | undefined>> }>({ key: '', rows: new Map() })
@@ -227,6 +236,37 @@ export default function EstimatorWorkspace({
     )
     return () => { active = false }
   }, [branchId, needsRates, rateAttempt])
+  useEffect(() => {
+    const userId = session?.userId
+    if (!userId) return
+    let active = true
+    getRequestorProfile().then(
+      profile => { if (active) setRequestorProfileResult({ userId, profile }) },
+      (reason: unknown) => {
+        if (active) setRequestorProfileResult({
+          userId, error: reason instanceof Error ? reason.message : String(reason),
+        })
+      },
+    )
+    return () => { active = false }
+  }, [session?.userId, requestorProfileAttempt])
+  // Requestor defaults apply only to a deliberate Sales Lead/Rep selection, never to a loaded snapshot.
+  const pendingLeadDefaults = useRef(false)
+  useEffect(() => { pendingLeadDefaults.current = false }, [draftId, draftReadRevision])
+  function updateRequestDetail(key: keyof RequestInputs, value: string) {
+    if (key === 're_leadsource') pendingLeadDefaults.current = value === leadSourceValues.salesLeadRep
+    updateRequestInput(key, value)
+  }
+  useEffect(() => {
+    if (!pendingLeadDefaults.current || !requestorProfile) return
+    pendingLeadDefaults.current = false
+    if (requestInputs.re_leadsource !== leadSourceValues.salesLeadRep) return
+    if (requestInputs.re_leadcontactname !== requestorProfile.name)
+      updateRequestInput('re_leadcontactname', requestorProfile.name)
+    if (requestInputs.re_leadsourceemail !== requestorProfile.email)
+      updateRequestInput('re_leadsourceemail', requestorProfile.email)
+  }, [requestInputs.re_leadsource, requestInputs.re_leadcontactname,
+    requestInputs.re_leadsourceemail, requestorProfile, updateRequestInput])
   const rates = rateResult?.branchId === branchId ? rateResult.rates ?? [] : []
   const customPackages = selectedPackages.filter((p) => p.re_iscustompackage)
   const costEquipmentValid = validCustomCostEquipment([...laborLines, ...materialLines],
@@ -235,7 +275,7 @@ export default function EstimatorWorkspace({
     ? language === 'fr' ? 'Réaffectez ou effacez les équipements des lignes CSTM qui ne sont plus affectés au forfait.'
       : 'Reassign or clear CSTM line equipment that is no longer assigned to its package.'
     : customCostsError(customPackages.map((p) => p.re_repairpackageid), laborLines, materialLines, language)
-  const koneConflict = konePricingConflict(materialLines, requestInputs.re_konesparessalespricevk13, language)
+  const koneConflict = konePricingConflict(materialLines, '', language)
   const marketCurrencyId = marketBranches.length > 0 &&
     marketBranches.every(branch => branch._re_currency_value === marketBranches[0]._re_currency_value)
     ? marketBranches[0]._re_currency_value : undefined
@@ -252,10 +292,43 @@ export default function EstimatorWorkspace({
   const assignmentValid = selectedPackages.every((p) => validPackageEquipment(p, selectedEquipment))
   const [attemptedFields, setAttemptedFields] = useState<string[]>([])
   const [validationAttempt, setValidationAttempt] = useState(0)
+  const [currentPricing, setCurrentPricing] = useState<PricingRecord>()
+  const [pricingNavigationAttempted, setPricingNavigationAttempted] = useState(false)
+  const advanceAfterPricing = useRef(false)
+  const continueFromPricing = useRef<(row: PricingRecord) => void>(() => {})
+  const handlePricingResult = useCallback((row: PricingRecord | undefined) => {
+    setCurrentPricing(row)
+    if (row && advanceAfterPricing.current) {
+      advanceAfterPricing.current = false
+      continueFromPricing.current(row)
+    }
+  }, [])
+  const autoCalculateTimer = useRef<number | undefined>(undefined)
+  const autoCalculate = useRef(saveDraft)
+  useEffect(() => { autoCalculate.current = saveDraft }, [saveDraft])
+  useEffect(() => () => {
+    if (autoCalculateTimer.current) window.clearTimeout(autoCalculateTimer.current)
+  }, [])
   const pendingInvalidField = useRef<string | null>(null)
   const operationError = useRef<HTMLDivElement>(null)
   const mandatory = language === 'fr' ? 'Champ obligatoire.' : 'Required field.'
   const phoneError = selectedContact?.phone.trim() ? undefined : phoneNumberError(customerPhone, language)
+  const negativeCmiiVariance = currentPricing?.re_cmiivariance != null && currentPricing.re_cmiivariance < 0
+  // Pricing is current only for the saved input snapshot: unsaved edits (including a failed save) make it stale.
+  const pricingCurrent = (row: PricingRecord | undefined) => !!row?.re_calculationversion &&
+    row.re_calculationversion !== 'unavailable' && !!draftVersion && !draftDirty &&
+    String(row.versionnumber) === draftVersion &&
+    Number(row.re_sellprice) === Number(requestInputs.re_sellprice)
+  const pricingReady = pricingCurrent(currentPricing)
+  // One automatic save per request; when it still yields no calculation, Save draft or Continue retries explicitly.
+  const automaticCalculationRequest = useRef<string | null>(null)
+  useEffect(() => {
+    if (step !== 4 || submitted || exportDelivery || draftBusy || !draftVersion ||
+      !draftComplete || !currentPricing || currentPricing.re_calculationversion ||
+      automaticCalculationRequest.current === draftId) return
+    automaticCalculationRequest.current = draftId
+    void saveDraft()
+  }, [currentPricing, draftBusy, draftComplete, draftId, draftVersion, exportDelivery, saveDraft, step, submitted])
   const requirements = [
     { id: 'estimate-title', step: 1, valid: !!estimateTitle.trim(), navigation: true,
       message: whitespaceOnlyError(estimateTitle, language) ?? mandatory },
@@ -271,27 +344,86 @@ export default function EstimatorWorkspace({
     { id: 'job-type', step: 1, valid: !!jobTypeId, navigation: true },
     { id: 'draft-province', step: 1, valid: !!stateId },
     { id: 'draft-currency', step: 1, valid: !!selectedBranch?._re_currency_value && !!draftReferences },
-    { id: 'request-re_proposallanguage', step: 1, valid: !!requestInputs.re_proposallanguage },
+    ...requiredRequestDetailKeys.map(key => ({
+      id: `request-${key}`, step: 1, valid: validRequestDetail(key, requestInputs), navigation: true,
+      message: key === 're_numberoftechs' && requestInputs[key]?.trim()
+        ? language === 'fr' ? 'Saisissez un nombre entier de techniciens entre 1 et 3.' : 'Enter a whole number of technicians between 1 and 3.'
+        : key === 're_supervisor' ? whitespaceOnlyError(requestInputs[key], language) ?? mandatory : mandatory,
+    })),
+    ...leadSourceFieldKeys.map(key => ({
+      id: `request-${key}`, step: 1, valid: !leadSourceValidationErrors(requestInputs, language)[key],
+      navigation: true, message: leadSourceValidationErrors(requestInputs, language)[key] ?? mandatory,
+    })),
     { id: 'equipment-search', step: 2, valid: !!selectedEquipment.length, navigation: true },
     { id: 'package-search', step: 2, valid: !!selectedPackages.length && assignmentValid, navigation: true,
       message: selectedPackages.length ? language === 'fr' ? 'Affectez chaque forfait à au moins un équipement valide.' : 'Assign every package to at least one valid equipment unit.' : mandatory },
     { id: 'request-re_timecategory', step: 3, valid: !!requestInputs.re_timecategory },
-    { id: 'request-re_sellprice', step: 4, valid: Number(requestInputs.re_sellprice) > 0, submitOnly: true,
+    { id: 'request-re_sellprice', step: 4, valid: Number(requestInputs.re_sellprice) > 0, navigation: true, submitOnly: true,
       message: language === 'fr' ? 'Saisissez un prix de vente supérieur à zéro.' : 'Enter a selling price greater than zero.' },
-    { id: 'request-re_billingplan', step: 4, valid: !!requestInputs.re_billingplan, submitOnly: true,
-      message: language === 'fr' ? 'Sélectionnez un plan de facturation avant de soumettre.' : 'Select a billing plan before submitting.' },
+    { id: 'request-re_margincomments', step: 4,
+      // A stale result is re-evaluated after the automatic recalculation on Continue.
+      // Draft saves are allowed without justification; Continue and Submit require it.
+      valid: !pricingReady || !negativeCmiiVariance || !!requestInputs.re_margincomments?.trim(),
+      navigation: true, submitOnly: true,
+      message: language === 'fr'
+        ? 'Ajoutez une justification de marge avant de passer à la vérification.'
+        : 'Add a margin justification before continuing to Review.' },
+    { id: 'request-re_billingplan', step: 4, valid: !!requestInputs.re_billingplan,
+      navigation: true, submitOnly: true,
+      message: language === 'fr'
+        ? 'Sélectionnez un plan de facturation avant de passer à la vérification.'
+        : 'Select a billing plan before continuing to Review.' },
   ]
   const errors: Record<string, string | undefined> = Object.fromEntries(requirements
     .filter(field => attemptedFields.includes(field.id) && !field.valid)
     .map(field => [field.id, field.message ?? mandatory]))
   if (phoneError) errors['customer-phone'] = phoneError
+  useEffect(() => {
+    continueFromPricing.current = (row) => {
+      if (step !== 4) return
+      if (!pricingCurrent(row)) { setPricingNavigationAttempted(true); return }
+      if (row.re_cmiivariance != null && row.re_cmiivariance < 0 && !requestInputs.re_margincomments?.trim()) {
+        setAttemptedFields(previous => [...new Set([...previous, 'request-re_margincomments'])])
+        pendingInvalidField.current = 'request-re_margincomments'
+        setValidationAttempt(previous => previous + 1)
+        return
+      }
+      if (!requestInputs.re_billingplan) {
+        setAttemptedFields(previous => [...new Set([...previous, 'request-re_billingplan'])])
+        pendingInvalidField.current = 'request-re_billingplan'
+        setValidationAttempt(previous => previous + 1)
+        return
+      }
+      setPricingNavigationAttempted(false)
+      setActiveCustom(undefined); clearCustomValidation()
+      setStep(5)
+    }
+  })
+  function updatePricingInput(key: keyof RequestInputs, value: string) {
+    advanceAfterPricing.current = false
+    if (key === 're_sellprice') {
+      setPricingNavigationAttempted(false)
+      if (autoCalculateTimer.current) window.clearTimeout(autoCalculateTimer.current)
+      const price = Number(value)
+      if (Number.isFinite(price) && price > 0 && step === 4 && !submitted && !exportDelivery) {
+        autoCalculateTimer.current = window.setTimeout(() => { void autoCalculate.current() }, 3000)
+      }
+    }
+    updateRequestInput(key, value)
+  }
   function validateRequired(action: 'next' | 'save' | 'submit') {
     if (action !== 'next' && customValidation) setShowCustomFieldErrors(true)
     const fields = requirements.filter(field => action === 'next'
       ? field.step === step && field.navigation
       : !field.submitOnly || action === 'submit')
     setAttemptedFields(previous => [...new Set([...previous, ...fields.map(field => field.id)])])
-    const missing = fields.find(field => !field.valid)
+    const missing = fields.find(field => {
+      if (field.id === 'request-re_sellprice') {
+        const control = requestSection.current?.querySelector<HTMLInputElement>(`#${field.id}`)
+        return !(Number(control?.value ?? requestInputs.re_sellprice) > 0)
+      }
+      return !field.valid
+    })
     if (missing) {
       pendingInvalidField.current = missing.id
       setValidationAttempt(previous => previous + 1)
@@ -476,7 +608,7 @@ export default function EstimatorWorkspace({
         <dt>{language === 'fr' ? 'Taux de coût mécanicien' : 'Mechanic labor cost rate'}</dt><dd>{costMoney(additions.rate)}</dd>
         <dt>{language === 'fr' ? 'Coût de main-d’œuvre supplémentaire' : 'Additional labor cost'}</dt><dd>{costMoney(additions.labor)}</dd>
         <dt>{language === 'fr' ? 'Matériaux supplémentaires' : 'Additional material'}</dt><dd>{costMoney(additions.material)}</dd>
-        <dt>{language === 'fr' ? 'Frais divers supplémentaires' : 'Additional miscellaneous'}</dt><dd>{costMoney(additions.miscellaneous)}</dd>
+        <dt>{language === 'fr' ? 'Divers / permis / dépenses' : 'Misc/Permit/Expenses'}</dt><dd>{costMoney(additions.miscellaneous)}</dd>
         <dt>{language === 'fr' ? 'Montant de la taxe' : 'Tax amount'}</dt><dd>{costMoney(additions.taxAmount)}</dd>
         <dt>{language === 'fr' ? 'Montant du fret' : 'Freight amount'}</dt><dd>{costMoney(additions.freightAmount)}</dd>
         <dt className="package-cost-total">{language === 'fr' ? 'Total des coûts supplémentaires' : 'Total additional cost'}</dt>
@@ -707,7 +839,10 @@ export default function EstimatorWorkspace({
               </fieldset>
               <fieldset className="opportunity-group">
               <legend>{t.requestDetails}</legend>
-              <RequestFields stage="request" language={language} value={requestInputs} onChange={updateRequestInput} errors={errors} />
+              <RequestFields stage="request" language={language} value={requestInputs} onChange={updateRequestDetail}
+                errors={errors} requestorName={requestorProfile?.name} requestorEmail={requestorProfile?.email}
+                requestorError={requestorProfileError}
+                onRetryRequestor={() => setRequestorProfileAttempt(attempt => attempt + 1)} />
               {canStart && <button className="button secondary opportunity-preset-action" type="button"
                 onClick={onSaveOpportunity} disabled={draftBusy || equipmentBulkBusy}>
                 {language === 'fr' ? 'Enregistrer comme modèle d’opportunité' : 'Save as Opportunity preset'}
@@ -962,10 +1097,23 @@ export default function EstimatorWorkspace({
         <div className="form-layout single-column">
           <div className="form-main">
             {packageCostSummary}
+            {step === 3 && <section className="form-card tax-freight-card">
+              <div className="section-heading">
+                <span className="section-icon">%</span>
+                <div>
+                  <h2>{language === 'fr' ? 'Taxe d’utilisation et fret' : 'Use tax & freight'}</h2>
+                  <p>{language === 'fr'
+                    ? 'Taux facultatifs appliqués une seule fois à toute la demande.'
+                    : 'Optional rates applied once to the entire request.'}</p>
+                </div>
+              </div>
+              <RequestFields stage="taxfreight" language={language} value={requestInputs}
+                onChange={updateRequestInput} currency={currency} errors={errors} />
+            </section>}
             {step === 4 && <PricingSummary id={draftId} version={draftVersion} dirty={draftDirty}
               language={language} currencies={draftReferences?.currencies ?? []} submitted={submitted}
-              calculate={saveDraft} calculating={draftBusy} calculationError={draftError} loadPricing={loadPricing}
-              canCalculate={canWork && draftComplete} />}
+              calculating={draftBusy} calculationError={draftError} loadPricing={loadPricing}
+              onResult={handlePricingResult} />}
             {!(step === 3 && activeCustom && hasCustom) && <section className="form-card">
               <div className="section-heading">
                 <span className="section-icon">{step === 3 ? '03' : '04'}</span>
@@ -975,8 +1123,19 @@ export default function EstimatorWorkspace({
                 </div>
               </div>
               <RequestFields stage={step === 3 ? 'cost' : 'pricing'} language={language}
-                value={requestInputs} onChange={updateRequestInput} currency={currency} errors={errors}
-                custom={hasCustom || (step !== 3 && Number(requestInputs.re_konesparessalespricevk13) > 0)} />
+                value={requestInputs} onChange={updatePricingInput} currency={currency} errors={errors}
+                marginJustificationRequired={negativeCmiiVariance} />
+              {step === 4 && pricingNavigationAttempted && !pricingReady && (draftBusy
+                ? <p className="field-help pricing-navigation-status" role="status">
+                  {language === 'fr'
+                    ? 'Recalcul des prix en cours… La vérification s’ouvrira automatiquement.'
+                    : 'Recalculating pricing… Review will open automatically.'}
+                </p>
+                : <p className="field-error pricing-navigation-error" role="alert">
+                  {language === 'fr'
+                    ? 'Attendez le recalcul du prix actuel ou cliquez sur Recalculer avant de continuer.'
+                    : 'Wait for the current price to recalculate, or select Recalculate before continuing.'}
+                </p>)}
               {step === 4 && koneConflict && <div className="error-box kone-pricing-conflict" role="alert">
                 <p>{koneConflict}</p>
                 <button type="button" className="button secondary" disabled={draftBusy || submitted || !!exportDelivery}
@@ -1030,8 +1189,7 @@ export default function EstimatorWorkspace({
             {localPreview}
             <PricingSummary id={draftId} version={draftVersion} dirty={draftDirty}
               language={language} currencies={draftReferences?.currencies ?? []} submitted={submitted}
-              calculate={saveDraft} calculating={draftBusy} calculationError={draftError} loadPricing={loadPricing}
-              canCalculate={canWork && draftComplete} />
+              calculating={draftBusy} calculationError={draftError} loadPricing={loadPricing} />
             {(hasCustom || laborLines.length > 0 || materialLines.length > 0) &&
               <CustomCostLines language={language} market={market} labor={laborLines} materials={materialLines}
                 rates={rates}
@@ -1093,11 +1251,14 @@ export default function EstimatorWorkspace({
                 </li>)}
               </ul>
               {packagePaging}
-              {(['request', 'cost', 'pricing'] as const).map((stage) => (
+              {(['request', 'cost', 'taxfreight', 'pricing'] as const).map((stage) => (
                 <details key={stage}>
-                  <summary>{stage === 'request' ? t.requestDetails : stage === 'cost' ? t.stepCosts : t.stepPricing}</summary>
+                  <summary>{stage === 'request' ? t.requestDetails
+                    : stage === 'cost' ? t.stepCosts
+                      : stage === 'taxfreight' ? language === 'fr' ? 'Taxe d’utilisation et fret' : 'Use tax & freight'
+                        : t.stepPricing}</summary>
                   <RequestFields stage={stage} language={language} value={requestInputs} onChange={updateRequestInput}
-                    custom={hasCustom || (stage !== 'cost' && Number(requestInputs.re_konesparessalespricevk13) > 0)} currency={currency} readOnly />
+                    currency={currency} readOnly />
                 </details>
               ))}
               <p className="draft-notice">{dt.note}</p>
@@ -1116,21 +1277,48 @@ export default function EstimatorWorkspace({
       <div className="form-footer">
         <button className="button tertiary" onClick={() => {
           setActiveCustom(undefined); clearCustomValidation()
+          advanceAfterPricing.current = false
           if (step === 1) onDashboard()
           else setStep((current) => current - 1)
         }}>
           {t.back}
         </button>
         <div className="footer-actions">
+          <span className="footer-draft-version" aria-live="polite"
+            aria-label={draftVersion
+              ? `${language === 'fr' ? 'Version du brouillon' : 'Draft version'} ${draftVersion}`
+              : language === 'fr' ? 'Brouillon non enregistré' : 'Draft not saved'}>
+            <small>{language === 'fr' ? 'Version' : 'Version'}</small>
+            <strong>{draftVersion ?? (language === 'fr' ? 'Non enregistrée' : 'Not saved')}</strong>
+          </span>
+          <button type="button" className="button secondary footer-save-action"
+            disabled={submitted || !!exportDelivery || draftBusy || equipmentBulkBusy || !canWork}
+            onClick={() => saveValidated()}>
+            {draftBusy ? dt.saving : dt.save}
+          </button>
           {step < 5 ? (
             <button
-              className="button primary"
+              className="button primary footer-next-action"
               onClick={() => {
                 if (step === 3) setShowCustomFieldErrors(true)
                 if (!validateRequired('next')) return
                 if (step === 3 && activeCustom) { finishCustomPackage(); return }
                 if (step === 3 && reportFirstInvalidCustomField()) return
                 if (step === 3 && customValidation) { setCustomError(''); return }
+                if (step === 3) {
+                  setActiveCustom(undefined); clearCustomValidation()
+                  setStep(4)
+                  if (!submitted && !exportDelivery && (!draftVersion || draftDirty)) void saveDraft()
+                  return
+                }
+                if (step === 4 && !pricingReady) {
+                  if (autoCalculateTimer.current) window.clearTimeout(autoCalculateTimer.current)
+                  setPricingNavigationAttempted(true)
+                  advanceAfterPricing.current = true
+                  // Saved, unchanged drafts only need their pricing read to finish.
+                  if (!draftVersion || draftDirty || currentPricing) void saveDraft()
+                  return
+                }
                 const inputs = requestSection.current?.querySelectorAll<HTMLInputElement>('input')
                 if (inputs && !Array.from(inputs).every((input) =>
                   step === 1 && input.id === 'customer-email' || input.reportValidity())) return
@@ -1139,7 +1327,7 @@ export default function EstimatorWorkspace({
               }}
               aria-describedby={step === 1 && (!selectedAccount?.id || !customerName.trim() || !customerEmail.trim())
                 ? 'customer-navigation-help' : undefined}
-              disabled={!canWork}
+              disabled={!canWork || draftBusy}
             >
               {step === 3 && activeCustom
                 ? language === 'fr' ? 'Calculer et retourner aux forfaits' : 'Calculate and return to packages'
@@ -1147,7 +1335,7 @@ export default function EstimatorWorkspace({
               <span aria-hidden="true">→</span>
             </button>
           ) : (
-            <button className="button primary" disabled={submitted || draftBusy || !canWork}
+            <button className="button primary footer-next-action" disabled={submitted || draftBusy || !canWork}
               onClick={() => saveValidated(true)}>
               {submitted ? language === 'fr' ? 'Soumis' : 'Submitted'
                 : draftBusy ? language === 'fr' ? 'Soumission…' : 'Submitting…'

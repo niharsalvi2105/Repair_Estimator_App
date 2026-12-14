@@ -68,20 +68,22 @@ namespace RepairEstimator.Drafts
             }
             if (unlistedKone)
             {
-                if (!PartCatalog.Amount(line.unitCost, 10, true) || !PartCatalog.Amount(line.sellingPrice, 10, true))
-                    throw new InvalidPluginExecutionException("Unlisted KONE unit cost and sell price must be positive, up to 1000000000 with at most ten decimals.");
+                if (!PartCatalog.Amount(line.unitCost, 10, true) ||
+                    (line.sellingPrice.HasValue && !PartCatalog.Amount(line.sellingPrice, 10, true)))
+                    throw new InvalidPluginExecutionException("Unlisted KONE unit cost and optional sell price must be positive, up to 1000000000 with at most ten decimals.");
                 if (line.markupPercent != 10m)
                     throw new InvalidPluginExecutionException("KONE markup must be exactly 10 percent.");
                 row["re_parttype"] = new OptionSetValue(126110000);
                 row["re_materialsource"] = new OptionSetValue(126110001);
                 row["re_unitcostprecise"] = line.unitCost;
-                row["re_sellingprice"] = line.sellingPrice.Value;
+                row["re_sellingprice"] = line.sellingPrice;
                 row["re_markuppct"] = 10m;
             }
             else if (!package)
             {
-                if (!PartCatalog.Amount(line.unitCost, 10, true) || !PartCatalog.Amount(line.sellingPrice, 10, true))
-                    throw new InvalidPluginExecutionException("Manual material cost and selling price are required and must be positive, up to 1000000000 with at most ten decimals.");
+                if (!PartCatalog.Amount(line.unitCost, 10, true) ||
+                    (line.sellingPrice.HasValue && !PartCatalog.Amount(line.sellingPrice, 10, true)))
+                    throw new InvalidPluginExecutionException("Manual material cost and optional selling price must be positive, up to 1000000000 with at most ten decimals.");
                 if (decimal.Round(line.unitCost, 2) != line.unitCost || previous?.Contains("re_unitcostprecise") == true)
                     row["re_unitcostprecise"] = line.unitCost;
                 if (line.sellingPrice.HasValue || previous?.Contains("re_sellingprice") == true)

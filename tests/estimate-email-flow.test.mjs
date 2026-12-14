@@ -1,7 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { buildEstimateEmailFlow, toSolutionClientData } from '../automation/build-estimate-email-flow.mjs'
+import {
+  buildEstimateEmailFlow, buildLiveReviewFlowOperations, toSolutionClientData,
+} from '../automation/build-estimate-email-flow.mjs'
 
 // Evaluate the generated WDL, not a second implementation of the email renderer.
 function parse(expression) {
@@ -77,6 +79,8 @@ function evaluate(node, context) {
     empty: () => a == null || a === '' || Array.isArray(a) && !a.length,
     coalesce: () => args.find(value => value != null) ?? null,
     greater: () => a > b, contains: () => a.includes(b), string: () => a == null ? '' : String(a),
+    length: () => a.length, first: () => a[0],
+    endsWith: () => a.endsWith(b), base64ToBinary: () => Buffer.from(a, 'base64').toString('binary'),
     concat: () => args.join(''), replace: () => a.replaceAll(b, c), join: () => a.join(b),
     decodeUriComponent: () => decodeURIComponent(a), json: () => JSON.parse(a),
     add: () => a + b, sub: () => a - b, mul: () => a * b,
@@ -160,11 +164,16 @@ const make = () => buildEstimateEmailFlow({ metadata: { choices },
   }])) }).definition
 const fixture = () => ({
   header: { re_repairestimateid: 'estimate', re_name: 'RE-0001', re_estimatestatus: 126110002,
-    re_proposallanguage: 126110000, re_submittedon: '2026-01-02T03:04:00Z',
+    re_proposallanguage: 126110000, re_leadsource: 126110000,
+    re_leadcontactname: 'Repair Requestor', re_leadsourceemail: 'requestor@example.invalid',
+    re_submittedon: '2026-01-02T03:04:00Z',
     re_calculatedon: '2026-01-02T03:00:00Z', re_calculationversion: '2026.10',
     re_totaltruecost: 7330.48, re_suggestedprice: 21004.90, re_recommendedcmii: 0.65,
     re_sellprice: 100.01, re_billingplan: 126110000, re_usetax: 0, re_freight: 0, re_mechaniclaborrate: 100,
     re_customeraccount: { name: 'Synthetic account', accountnumber: '0000123' },
+    re_exportrequest: { re_payload: JSON.stringify({ submissionPdf: {
+      filename: 'RE-0001-submitted.pdf', attachmentBase64: 'JVBERi0xLjQKJcTl8uXrCg==',
+    } }) },
     transactioncurrencyid: { isocurrencycode: 'CAD' } },
   List_equipment: { value: [{ re_equipmentnumber: '00009', re_equipmentage: 0 }] },
   List_packages: { value: [{ re_estimatepackageid: 'package1', re_packagenumber: 'CSTM',
@@ -180,9 +189,17 @@ test('all template tokens compile, exact account numbers and saved pricing survi
   assert.ok(html.includes('0000123'))
   assert.ok(html.includes('21004.90'))
   assert.ok(html.includes('7330.48'))
+  assert.ok(html.includes('English choice'))
+  assert.ok(html.includes('Repair Requestor'))
+  assert.ok(html.includes('requestor@example.invalid'))
   assert.ok(!html.includes('{{'))
   assert.equal(result.outputs.Header_values.DownPayment, '50.01')
   assert.equal(result.outputs.Header_values.FinalPayment, '50.00')
+  assert.deepEqual(result.sent[0]['emailMessage/Attachments'], [{
+    Name: 'RE-0001-submitted.pdf',
+    ContentBytes: Buffer.from('JVBERi0xLjQKJcTl8uXrCg==', 'base64').toString('binary'),
+    ContentType: 'application/pdf',
+  }])
 })
 
 test('English and French emails put saved pricing before detailed sections without losing values', () => {
@@ -310,7 +327,81 @@ test('incomplete retrieval, missing pricing, draft state and missing currency bl
   }
 })
 
-test('definition has update-only/status filtering, pagination, sequential loops, no attachments and no authored authentication', () => {
+test('missing submission PDF blocks email before sending', () => {
+  const data = fixture()
+  delete data.header.re_exportrequest
+  assert.throws(() => execute(make(), data), /ESTIMATE_EMAIL_ATTACHMENT_MISSING/)
+})
+
+test('submission email uses exactly one stored PDF without the workbook queue', () => {
+  const data = fixture()
+  const payload = data.header.re_exportrequest.re_payload
+  delete data.header.re_exportrequest
+  data.List_submission_pdf = { value: [{ re_payload: payload }] }
+  const result = execute(make(), data)
+  assert.equal(result.sent.length, 1)
+  assert.equal(result.sent[0]['emailMessage/Attachments'][0].Name, 'RE-0001-submitted.pdf')
+  data.List_submission_pdf.value.push({ re_payload: payload })
+  assert.throws(() => execute(make(), data), /ESTIMATE_EMAIL_ATTACHMENT_MISSING/)
+})
+
+test('live review changes preserve routing and include escaped bilingual lead details', () => {
+  const live = { actions: {
+    Get_estimate: { inputs: { host: { connectionName: 'existing-dataverse',
+      apiId: '/providers/Microsoft.PowerApps/apis/shared_commondataserviceforapps' },
+      parameters: { $expand: 're_Branch($select=re_branchname)' } } },
+    Email_HTML: { inputs: "@variables('email_html')" },
+    Check_rendered_email: { expression: "@contains(outputs('Email_HTML'),'{{')",
+      actions: { Unresolved_template: { type: 'Terminate' } } },
+    Send_review_email: { runAfter: { Check_rendered_email: ['Succeeded'] },
+      inputs: { host: { apiId: '/providers/Microsoft.PowerApps/apis/shared_office365' },
+        parameters: { 'emailMessage/To': 'review@example.invalid',
+        'emailMessage/Cc': 'sales@example.invalid' } } },
+  } }
+  const original = structuredClone(live)
+  const options = [
+    { value: 126110000, en: 'Sales Lead/Rep', fr: 'Representant' },
+    { value: 126110001, en: 'Supervisor', fr: 'Superviseur' },
+    { value: 126110002, en: 'Technician', fr: 'Technicien' },
+  ]
+  const ops = buildLiveReviewFlowOperations(live, make(), options)
+  assert.deepEqual(live, original)
+  const find = path => ops.find(operation => operation.path === path).value
+  assert.equal(find('actions/List_submission_pdf').inputs.host.connectionName, 'existing-dataverse')
+  assert.equal(find('actions/List_submission_pdf').inputs.host.connectionReferenceName, undefined)
+  assert.deepEqual(find('actions/Send_review_email/runAfter'), { Check_submission_pdf: ['Succeeded'] })
+  assert.deepEqual(Object.keys(find('actions/Send_review_email/inputs/parameters')), ['emailMessage/Attachments'])
+  const expression = find('actions/Email_HTML/inputs')
+  for (const [isFrench, expected] of [[false, 'Supervisor'], [true, 'Superviseur']]) {
+    const result = evaluate(parse(expression.slice(1)), {
+      outputs: { Is_French: isFrench, Get_estimate: { body: {
+        re_leadsource: 126110001, re_leadcontactname: '<Test & Person>',
+        re_leadsourceemail: 'person@example.invalid',
+      } } }, variables: { email_html: '<html><body>Original email</body></html>' },
+    })
+    assert.match(result, /Original email/)
+    assert.ok(result.includes(expected))
+    assert.ok(result.includes('&lt;Test &amp; Person&gt;'))
+    assert.ok(result.includes('person@example.invalid'))
+    assert.ok(result.endsWith('</body></html>'))
+  }
+  const withoutFrench = options.map(({ value, en }) => ({ value, en }))
+  const fallback = buildLiveReviewFlowOperations(live, make(), withoutFrench)
+    .find(operation => operation.path === 'actions/Email_HTML/inputs').value
+  const french = evaluate(parse(fallback.slice(1)), {
+    outputs: { Is_French: true, Get_estimate: { body: {
+      re_leadsource: 126110001, re_leadcontactname: 'Name', re_leadsourceemail: 'person@example.invalid',
+    } } }, variables: { email_html: '<html><body>Original email</body></html>' },
+  })
+  assert.ok(french.includes('Supervisor'))
+  assert.throws(() => buildLiveReviewFlowOperations(live, make(), options.slice(1)), /choice metadata/)
+  assert.throws(() => buildLiveReviewFlowOperations(live, make(),
+    options.map(option => ({ ...option, fr: '' }))), /choice metadata/)
+  live.actions.Email_HTML.inputs = '@changed'
+  assert.throws(() => buildLiveReviewFlowOperations(live, make(), options), /differs/)
+})
+
+test('definition has update-only/status filtering, pagination, PDF attachment and no authored authentication', () => {
   const definition = make()
   const trigger = definition.triggers.When_estimate_submitted
   assert.equal(trigger.inputs.parameters['subscriptionRequest/message'], 3)
@@ -325,6 +416,10 @@ test('definition has update-only/status filtering, pagination, sequential loops,
   ].join(';'))
   assert.equal(send.parameters['emailMessage/Cc'],
     "@body('Get_estimate')?['re_Salesperson']?['internalemailaddress']")
+  assert.ok(definition.actions.Get_estimate.inputs.parameters.$expand.includes('re_exportrequest($select=re_payload)'))
+  assert.equal(send.parameters['emailMessage/Attachments'][0].ContentType, 'application/pdf')
+  assert.equal(send.parameters['emailMessage/Attachments'][0].Name,
+    "@outputs('Submission_export_payload')?['submissionPdf']?['filename']")
   const routingFixture = fixture()
   routingFixture.header.re_Salesperson = { internalemailaddress: 'salesperson@example.invalid' }
   const routingResult = execute(definition, routingFixture)
@@ -337,7 +432,7 @@ test('definition has update-only/status filtering, pagination, sequential loops,
     assert.equal(action.runtimeConfiguration.paginationPolicy.minimumItemCount, 10000)
   }
   assert.equal(definition.actions.Send_review_email.inputs.retryPolicy.type, 'none')
-  assert.ok(!JSON.stringify(definition).includes('emailMessage/Attachments'))
+  assert.ok(JSON.stringify(definition).includes('emailMessage/Attachments'))
   assert.ok(!JSON.stringify(definition).includes('"authentication"'))
   assert.ok(JSON.stringify(definition).includes('re_sellingprice'))
   assert.throws(() => buildEstimateEmailFlow({ metadata: null, connectionReferences: {} }), /metadata/)

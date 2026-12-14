@@ -41,8 +41,8 @@ function MaterialPartRow({ line, language, market, update, remove }: {
   const calculated = result(line, market)
   const locale = language === 'fr' ? 'fr-CA' : 'en-US'
   const currency = market === 'MKO' ? 'USD' : 'CAD'
-  const amount = (value: number, precise = false) => `${value.toLocaleString(locale,
-    { minimumFractionDigits: 2, maximumFractionDigits: precise ? 10 : 2 })} ${currency}`
+  const amount = (value: number) => `${value.toLocaleString(locale,
+    { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${currency}`
   const options = previewParts.filter((part) => part.type === line.type
     && `${part.number} ${part.description}`.toLowerCase().includes(search.trim().toLowerCase()))
   const available = line.part && !options.some((part) => part.id === line.part?.id) ? [line.part, ...options] : options
@@ -110,9 +110,9 @@ function MaterialPartRow({ line, language, market, update, remove }: {
     {calculated.error && <p role="alert" className="error-box">{errors[calculated.error]
       ? errors[calculated.error][language === 'fr' ? 1 : 0] : calculated.error}</p>}
     {calculated.value && <dl className="package-cost-details material-preview-values">
-      <dt>{t('Unit cost (unrounded)', 'Coût unitaire (non arrondi)')}</dt><dd data-value="unit-cost">{amount(calculated.value.unitCost, true)}</dd>
+      <dt>{t('Unit cost', 'Coût unitaire')}</dt><dd data-value="unit-cost">{amount(calculated.value.unitCost)}</dd>
       {calculated.value.unitPrice !== undefined && <>
-        <dt>{t('Catalog unit selling price', 'Prix de vente unitaire du catalogue')}</dt><dd>{amount(calculated.value.unitPrice, true)}</dd>
+        <dt>{t('Catalog unit selling price', 'Prix de vente unitaire du catalogue')}</dt><dd>{amount(calculated.value.unitPrice)}</dd>
       </>}
       <dt>{t('Material cost before tax/freight', 'Coût des matériaux avant taxe/fret')}</dt><dd data-value="base-cost">{amount(calculated.value.materialCost)}</dd>
       <dt>{t('Cost including 5% tax + 14% freight', 'Coût avec taxe de 5 % + fret de 14 %')}</dt><dd data-value="total-cost">{amount(calculated.value.totalCost)}</dd>
