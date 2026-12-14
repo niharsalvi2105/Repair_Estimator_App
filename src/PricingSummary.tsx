@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { getSavedPricing } from './data/pricingRepository'
-import { suggestedPriceCmii, type PricingRecord } from './data/pricingContract'
+import { cmiiVarianceBasis, suggestedPriceCmii, type PricingRecord } from './data/pricingContract'
 import { formatReportingTime } from './data/reportingTime'
 import { pricingUnavailableMessage } from './data/requestValidation'
 import { cmiiGaugeShare, pricingComposition } from './data/pricingPresentation'
@@ -78,8 +78,9 @@ export function PricingSummary({ id, version, dirty, language, currencies, submi
     calculationFailed: 'Le calcul n’a pas abouti. Corrigez le problème, puis sélectionnez Enregistrer le brouillon.',
     cost: 'Coût réel total', sell: 'Prix de vente saisi', suggested: 'Prix de vente suggéré',
     base: 'CMII cible de base', recommended: 'CMII recommandé', actual: 'CMII réel',
-    suggestedCmii: 'CMII du prix suggéré', variance: 'Écart de CMII (vs prix suggéré)', am: 'Prime AM', bd: 'Prime BD',
+    suggestedCmii: 'CMII du prix suggéré', variance: 'Écart de CMII (vs prix suggéré)', recommendedVariance: 'Écart de CMII (vs CMII recommandé)', am: 'Prime AM', bd: 'Prime BD',
     negative: 'Le prix de vente est inférieur au prix de vente suggéré. Vérifiez le prix et justifiez la marge avant toute soumission.',
+    recommendedNegative: 'Le CMII réel est inférieur au CMII recommandé. Vérifiez le prix et justifiez la marge avant toute soumission.',
     footer: 'Calcul enregistré', draft: 'Brouillon uniquement — ni devis approuvé ni soumission.',
     currency: 'La devise du calcul est inconnue. Rechargez les références avant de consulter les montants.',
     overview: 'Vue d’ensemble des prix et des marges', composition: 'Composition du coût',
@@ -103,8 +104,9 @@ export function PricingSummary({ id, version, dirty, language, currencies, submi
     calculationFailed: 'Calculation did not complete. Resolve the issue, then select Save draft.',
     cost: 'Total true cost', sell: 'Entered selling price', suggested: 'Suggested selling price',
     base: 'Base target CMII', recommended: 'Recommended CMII', actual: 'Actual CMII',
-    suggestedCmii: 'Suggested price CMII', variance: 'CMII variance (vs suggested price)', am: 'AM incentive', bd: 'BD incentive',
+    suggestedCmii: 'Suggested price CMII', variance: 'CMII variance (vs suggested price)', recommendedVariance: 'CMII variance (vs recommended CMII)', am: 'AM incentive', bd: 'BD incentive',
     negative: 'Selling price is below the suggested selling price. Review the price and provide margin justification before submission.',
+    recommendedNegative: 'Actual CMII is below the recommended CMII. Review the price and provide margin justification before submission.',
     footer: 'Saved calculation', draft: 'Draft only — not an approved quote or submission.',
     currency: 'The calculation currency is unknown. Reload reference data before reviewing amounts.',
     overview: 'Pricing & Margin Overview', composition: 'Price Composition',
@@ -127,6 +129,7 @@ export function PricingSummary({ id, version, dirty, language, currencies, submi
   const percent = (value: number | null | undefined) => value == null ? '—'
     : new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 2 }).format(value)
   const composition = row ? pricingComposition(row) : null
+  const varianceBasis = row ? cmiiVarianceBasis(row) : 'suggested'
   const gauge = cmiiGaugeShare(row?.re_actualcmii)
   const compositionLabels = [t.package, t.labor, t.material, t.other]
   function reload() { setResult(undefined); setRetry((n) => n + 1) }
@@ -217,7 +220,7 @@ export function PricingSummary({ id, version, dirty, language, currencies, submi
                           [t.base, percent(row.re_basetargetcmii), 'target', 0],
                           [t.recommended, percent(row.re_recommendedcmii), 'star', 1],
                           [t.suggestedCmii, percent(suggestedPriceCmii(row)), 'tag', 1],
-                          [t.variance, row.re_cmiivariance == null ? '—'
+                          [varianceBasis === 'suggested' ? t.variance : t.recommendedVariance, row.re_cmiivariance == null ? '—'
                             : `${new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(row.re_cmiivariance * 100)} ${fr ? 'points de pourcentage' : 'percentage points'}`, 'chart', 2],
                         ] as const).map(([label, value, icon, tone]) => <div key={label}
                           className={`pricing-margin-${tone}${tone === 2 && row.re_cmiivariance != null && row.re_cmiivariance < 0 ? ' is-negative' : ''}`}>
@@ -235,7 +238,8 @@ export function PricingSummary({ id, version, dirty, language, currencies, submi
                     </div>)}</dl>
                   </section>
                 </div>
-                {row.re_cmiivariance != null && row.re_cmiivariance < 0 && <p className="draft-notice">{t.negative}</p>}
+                {row.re_cmiivariance != null && row.re_cmiivariance < 0 && <p className="draft-notice">
+                  {varianceBasis === 'suggested' ? t.negative : t.recommendedNegative}</p>}
                 <p className="field-help">{t.footer}: {formatReportingTime(row.re_calculatedon!, locale)} · {row.re_calculationversion} · {currency}</p>
               </>}
     <p className="field-help">{submitted

@@ -716,12 +716,6 @@ namespace RepairEstimator.Drafts
             }};
             path["tag"] = "RepairEstimator.DraftBatch:" + id.ToString("D");
             service.Execute(path);
-
-            // The complete batch is now persisted. This explicit untagged marker is the
-            // single final handoff to EstimateCalculationPlugin in the pricing assembly.
-            service.Update(new Entity(Estimate, id) {
-                ["re_calculatedon"] = DateTime.UtcNow
-            });
         }
 
         sealed class EquipmentScope

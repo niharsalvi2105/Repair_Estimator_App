@@ -285,8 +285,8 @@ static class DraftServiceTests
             System.Globalization.CultureInfo.InvariantCulture) == 0m, "Additional freight preserves submitted zero on standard estimates");
         Assert(service.Rows.Values.Single(e => e.LogicalName == "re_estimateequipment").GetAttributeValue<bool>("re_isprimary"),
             "First equipment must be primary");
-        Assert(service.FinalCalculationTouches == 1,
-            "A coherent draft save must trigger one untagged pricing recalculation");
+        Assert(service.FinalCalculationTouches == 0,
+            "Save must not add a recalculation marker; Execute's equipment-count update is the single pricing handoff");
         Assert(service.Rows.Values.Single(e => e.LogicalName == "re_estimatepackage").GetAttributeValue<int>("re_quantity") == 1,
             "Package quantity must equal equipment count");
         var originalVersion = result.version;

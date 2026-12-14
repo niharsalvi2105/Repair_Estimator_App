@@ -263,6 +263,31 @@ namespace RepairEstimator.Tests
         }
 
         [Fact]
+        public void Catalog_KONE_with_zero_saved_VK13_and_no_override_uses_markup_fallback()
+        {
+            var db = new Pipeline();
+            db.Rows[db.BranchId]["re_branchnumber"] = "SYNTHETIC";
+            db.Rows[db.PackageId]["re_iscustompackage"] = true;
+            var request = ExportSnapshot.Deserialize<Draft>(db.DraftJson());
+            request.accountId = db.Add("account", ("re_salesforceaccountid", "source-account"),
+                ("re_salesorganizations", "MKOF"), ("accountnumber", "A1"), ("name", "Account")).Id.ToString();
+            AddCustomDescriptionLines(request);
+            db.Save(ExportSnapshot.Serialize(request));
+            var line = db.Rows.Values.Single(e => e.LogicalName == "re_estimatematerialline");
+            line.Attributes.Remove("re_materialpricingmode");
+            line.Attributes.Remove("re_sellingprice");
+            line["re_parttype"] = new OptionSetValue(126110000);
+            line["re_sparepart"] = new EntityReference("re_sparepart", Guid.NewGuid());
+            line["re_unitcostprecise"] = line.GetAttributeValue<Money>("re_unitcost").Value;
+            line["re_unitpriceprecise"] = 0m;
+            line["re_markuppct"] = 10m;
+            db.Caller.Update(new Entity(Names.Estimate.Entity, db.EstimateId) { [Names.Estimate.NumberOfEquipment] = 1 });
+            Assert.Equal(PricingEngine.Version,
+                db.Rows[db.EstimateId].GetAttributeValue<string>(Names.Estimate.CalculationVersion));
+            Assert.NotNull(db.Rows[db.EstimateId].GetAttributeValue<Money>(Names.Estimate.SuggestedPriceKoneMaterial));
+        }
+
+        [Fact]
         public void Unlisted_KONE_saves_reloads_and_prices_manual_amounts_at_fixed_markup()
         {
             var db = new Pipeline();
@@ -1071,7 +1096,7 @@ namespace RepairEstimator.Tests
             var request = db.DraftJson();
             var result = db.Save(request);
             Assert.Contains("\"pricingState\":\"" + PricingEngine.Version + "\"", result);
-            Assert.Equal(2, db.Calculations);
+            Assert.Equal(1, db.Calculations);
             var header = db.Rows[db.EstimateId];
             Assert.Equal(300m, header.GetAttributeValue<Money>(Names.Estimate.TotalTrueCost).Value);
             Assert.Equal(600m, header.GetAttributeValue<Money>(Names.Estimate.SuggestedPrice).Value);
@@ -1090,10 +1115,10 @@ namespace RepairEstimator.Tests
             db.Rows[db.PackageId]["re_materialmisctaxcost"] = new Money(999m);
             var version = db.Rows[db.EstimateId].RowVersion;
             db.Save(db.DraftJson(version));
-            Assert.Equal(6, db.Calculations);
+            Assert.Equal(3, db.Calculations);
             Assert.Equal(300m, db.Rows[db.EstimateId].GetAttributeValue<Money>(Names.Estimate.TotalTrueCost).Value);
             Assert.Throws<InvalidPluginExecutionException>(() => db.Save(db.DraftJson(version)));
-            Assert.Equal(6, db.Calculations);
+            Assert.Equal(3, db.Calculations);
         }
 
         [Fact]
@@ -1332,7 +1357,7 @@ namespace RepairEstimator.Tests
                 ",\"laborLines\":[{\"id\":\"new-labor\",\"role\":126110000,\"time\":126110000,\"hours\":3,\"rate\":1}]," +
                 "\"materialLines\":[{\"id\":\"new-material\",\"description\":\"Motor\",\"vendor\":\"KONE\",\"part\":\"KM1\",\"quantity\":2,\"unitCost\":25}]}";
             var result = db.Save(json);
-            Assert.Equal(2, db.Calculations);
+            Assert.Equal(1, db.Calculations);
             Assert.Contains("\"rate\":100", result);
             Assert.Equal(650m, db.Rows[db.EstimateId].GetAttributeValue<Money>(Names.Estimate.TotalTrueCost).Value);
             var labor = db.Rows.Values.Single(e => e.LogicalName == Names.EstimateLaborLine.Entity);

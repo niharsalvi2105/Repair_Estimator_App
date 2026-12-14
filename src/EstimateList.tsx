@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import {
   listEstimates, type EstimateSummary,
 } from './data/repairEstimatorRepository'
@@ -26,7 +26,7 @@ const text = {
     downloading: 'Preparing PDF…',
     sharing: 'Preparing to share…',
     downloadSuccess: 'PDF download started.',
-    shareSuccess: 'The repair estimate was emailed successfully.',
+    shareSuccess: 'The repair estimate was queued for email.',
     shareDialogTitle: 'Share repair estimate',
     recipient: 'Recipient email',
     recipientHelp: 'Separate multiple addresses with semicolons.',
@@ -57,7 +57,7 @@ const text = {
     downloading: 'Préparation du PDF…',
     sharing: 'Préparation du partage…',
     downloadSuccess: 'Téléchargement du PDF lancé.',
-    shareSuccess: 'Le devis de réparation a été envoyé par courriel.',
+    shareSuccess: 'Le devis de réparation a été mis en file d’attente pour envoi par courriel.',
     shareDialogTitle: 'Partager le devis de réparation',
     recipient: 'Adresse du destinataire',
     recipientHelp: 'Séparez plusieurs adresses par des points-virgules.',
@@ -101,6 +101,8 @@ function PagedEstimateList({ language, market, ownerId, onOpen, onClone, busy = 
   const [shareTarget, setShareTarget] = useState<{ id: string; title: string }>()
   const [shareRecipient, setShareRecipient] = useState('')
   const [shareMessage, setShareMessage] = useState('')
+  const shareDialog = useRef<HTMLFormElement>(null)
+  const shareOpener = useRef<HTMLElement | null>(null)
   const [retry, setRetry] = useState(0)
   const skipToken = tokens[tokens.length - 1]
 
@@ -126,6 +128,34 @@ function PagedEstimateList({ language, market, ownerId, onOpen, onClone, busy = 
     }, 300)
     return () => { cancelled = true; clearTimeout(timer) }
   }, [search, status, skipToken, retry, market, recent, ownerId])
+
+  useEffect(() => {
+    if (shareTarget || pdfAction || !shareOpener.current) return
+    const opener = shareOpener.current
+    shareOpener.current = null
+    if (opener.isConnected) opener.focus()
+  }, [shareTarget, pdfAction])
+
+  function shareDialogKeyDown(event: KeyboardEvent<HTMLFormElement>) {
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      if (!pdfAction) setShareTarget(undefined)
+      return
+    }
+    if (event.key !== 'Tab' || !shareDialog.current) return
+    const focusable = Array.from(shareDialog.current.querySelectorAll<HTMLElement>(
+      'button, input, textarea, select, a[href], [tabindex]:not([tabindex="-1"])',
+    )).filter(element => !element.hasAttribute('disabled'))
+    if (!focusable.length) { event.preventDefault(); return }
+    const first = focusable[0]
+    const last = focusable[focusable.length - 1]
+    const active = document.activeElement
+    if (event.shiftKey && (active === first || !shareDialog.current.contains(active))) {
+      event.preventDefault(); last.focus()
+    } else if (!event.shiftKey && (active === last || !shareDialog.current.contains(active))) {
+      event.preventDefault(); first.focus()
+    }
+  }
 
   const statuses: Record<number, string> = {
     126110000: t.draft, 126110001: t.pending, 126110002: t.submitted, 126110003: t.complete,
@@ -252,7 +282,8 @@ function PagedEstimateList({ language, market, ownerId, onOpen, onClone, busy = 
                           <button type="button" className="button secondary request-share-button"
                             disabled={Boolean(pdfAction)} aria-busy={pdfAction?.id === record.re_repairestimateid && pdfAction.action === 'share'}
                             aria-label={`${pdfAction?.id === record.re_repairestimateid && pdfAction.action === 'share' ? t.sharing : t.share} ${record.re_estimatename || record.re_repairestimateid}`}
-                            title={t.share} onClick={() => {
+                            title={t.share} onClick={(event) => {
+                              shareOpener.current = event.currentTarget
                               setShareRecipient('')
                               setShareMessage(language === 'fr'
                                 ? 'Bonjour,\n\nVeuillez examiner le devis de réparation en pièce jointe et fournir votre approbation.\n\nMerci.'
@@ -294,7 +325,8 @@ function PagedEstimateList({ language, market, ownerId, onOpen, onClone, busy = 
         </>
       )}
       {shareTarget && <div className="modal-backdrop">
-        <form className="app-modal share-estimate-dialog" role="dialog" aria-modal="true" aria-labelledby="share-estimate-title"
+        <form ref={shareDialog} className="app-modal share-estimate-dialog" role="dialog" aria-modal="true" aria-labelledby="share-estimate-title"
+          onKeyDown={shareDialogKeyDown}
           onSubmit={(event) => {
             event.preventDefault()
             if (validRecipients(shareRecipient)) void exportEstimatePdf(shareTarget.id, 'share')

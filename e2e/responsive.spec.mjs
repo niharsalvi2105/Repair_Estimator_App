@@ -72,7 +72,7 @@ async function mockData(page, language, theme, state = 'records') {
         return {success:true,data:{
           versionnumber:Number(window.__draftSaved?.version || 1),
           _transactioncurrencyid_value:'test-currency',
-          re_calculationversion:window.__pricingState || '2026.1',
+          re_calculationversion:window.__pricingState || '2026.16',
           re_calculatedon:'2026-10-26T11:15:58Z',
           re_totaltruecost:16282.04,
           re_sellprice:(window.__draftSaved?.fields || []).find(field => field.key === 're_sellprice')?.value
@@ -554,7 +554,7 @@ for (const viewport of viewports) {
       await expect(page.locator('.customer-summary')).toContainText('Draft customer')
       await page.locator('details').evaluateAll((details) => details.forEach((el) => { el.open = true }))
       await checkLayout(page, viewport, 'expanded review')
-      await expect(page.locator('.footer-actions .button')).toBeEnabled()
+      await expect(page.locator('.footer-next-action')).toBeEnabled()
       await page.locator('.form-footer > button').click()
       await expect(page.locator('#request-re_sellprice')).toHaveValue('1500.00')
     })
@@ -3287,7 +3287,7 @@ test('Account is required for saving and fetched Contact details are read-only',
     expect(Math.abs(alignment.captionTop - alignment.starTop)).toBeLessThan(2)
     expect(alignment.starLeft).toBeGreaterThanOrEqual(alignment.captionRight)
   }
-  await expect(page.locator('.footer-actions .button')).toBeEnabled()
+  await expect(page.locator('.footer-next-action')).toBeEnabled()
   await expect(page.locator('#customer-navigation-help')).toBeVisible()
   await expect(page.locator('.draft-toolbar .primary')).toBeEnabled()
   await page.locator('.draft-toolbar .primary').click()
@@ -3300,7 +3300,7 @@ test('Account is required for saving and fetched Contact details are read-only',
   await expect(email).toHaveValue('draft@example.invalid')
   await page.getByRole('button', { name: 'Change Contact', exact: true }).click()
   await expect(email).toHaveValue('')
-  await expect(page.locator('.footer-actions .button')).toBeEnabled()
+  await expect(page.locator('.footer-next-action')).toBeEnabled()
   await page.locator('#customer-name').fill('Draft')
   await page.locator('#customer-name-options button').first().click()
   await expect(page.locator('#customer-name')).toHaveValue('Draft customer')
@@ -3308,8 +3308,8 @@ test('Account is required for saving and fetched Contact details are read-only',
   await expect(email).toHaveJSProperty('readOnly', true)
   await expect(page.locator('#customer-phone')).toHaveJSProperty('readOnly', true)
   await fillRequiredRequestDetails(page)
-  await expect(page.locator('.footer-actions .button')).toBeEnabled()
-  await page.locator('.footer-actions .button').click()
+  await expect(page.locator('.footer-next-action')).toBeEnabled()
+  await page.locator('.footer-next-action').click()
   await expect(page.locator('#equipment-search')).toBeVisible()
 })
 
@@ -3389,7 +3389,7 @@ for (const language of ['en', 'fr']) {
     await mockData(page, language, 'light')
     await page.goto('/')
     await page.locator('.main-nav .nav-item').nth(1).click()
-    const nextButton = page.locator('.footer-actions .button')
+    const nextButton = page.locator('.footer-next-action')
     await expect(nextButton).toBeEnabled()
     await nextButton.click()
     await expect(page.locator('#estimate-title-error')).toBeVisible()
@@ -3583,7 +3583,7 @@ for (const [language, width] of [['en', 1366], ['fr', 320]]) {
       await expect(groups.nth(index).locator('.equipment-package-card')).toHaveCount(count)
     for (const number of ['TEST1', 'TEST2', 'TEST3', 'TEST4'])
       await pit.getByRole('checkbox', { name: number, exact: true }).uncheck()
-    await expect(page.locator('.footer-actions .button')).toBeEnabled()
+    await expect(page.locator('.footer-next-action')).toBeEnabled()
     await next(page)
     await expect(page.locator('#package-search-error')).toBeVisible()
     await pit.getByRole('button', { name: language === 'fr' ? 'Tous les équipements' : 'All equipment', exact: true }).click()
@@ -3788,7 +3788,7 @@ for (const language of ['en', 'fr']) test(`Optional location saves calculates re
   expect(await page.evaluate(() => window.__draftSaved.building)).toBe('')
   await next(page)
   page.once('dialog', dialog => dialog.accept())
-  await page.locator('.footer-actions .button').click()
+  await page.locator('.footer-next-action').click()
   await expect(page.locator('.unsaved-badge')).toContainText(language === 'fr' ? 'Soumis' : 'Submitted')
   expect(await page.evaluate(() => window.__draftCalls.filter(call => call.mode === 'submit')[0].building)).toBe('')
 })
@@ -4082,7 +4082,7 @@ for (const [language, width] of [['en', 1366], ['fr', 390]]) {
     await page.setViewportSize({ width, height: 900 })
     await page.goto('/')
     await page.locator('.main-nav .nav-item').nth(1).click()
-    const nextButton = page.locator('.footer-actions .button')
+    const nextButton = page.locator('.footer-next-action')
     const save = page.locator('.draft-save-action')
     await expect(nextButton).toBeEnabled()
     await expect(save).toBeEnabled()
@@ -4244,7 +4244,7 @@ for (const language of ['en', 'fr']) {
     await expect(page.locator('#estimate-title')).toBeVisible()
     if (missing.submit) {
       for (let step = 0; step < 4; step++) await next(page)
-      await page.locator('.footer-actions .button').click()
+      await page.locator('.footer-next-action').click()
     } else await page.locator('.draft-save-action').click()
     const control = page.locator(`#${missing.id}`)
     const error = page.locator(`#${missing.id}-error`)
@@ -4268,14 +4268,14 @@ for (const language of ['en', 'fr']) test(`Job type is required before proceedin
   await page.locator('#equipment-type').selectOption('test-type')
   await expect(page.locator('label[for="job-type"] .required')).toHaveText('*')
   await expect(page.locator('#job-type')).toHaveAttribute('aria-required', 'true')
-  await page.locator('.footer-actions .button').click()
+  await page.locator('.footer-next-action').click()
   await expect(page.locator('#job-type-error')).toHaveText(language === 'fr' ? 'Champ obligatoire.' : 'Required field.')
   await expect(page.locator('#job-type')).toBeFocused()
   expect(await page.evaluate(() => window.__draftCalls ?? [])).toEqual([])
   await page.locator('#job-type').selectOption('test-job')
   await expect(page.locator('#job-type-error')).toHaveCount(0)
   await fillRequiredRequestDetails(page)
-  await page.locator('.footer-actions .button').click()
+  await page.locator('.footer-next-action').click()
   await expect(page.locator('#equipment-search')).toBeVisible()
 })
 
@@ -4891,7 +4891,7 @@ for (const { language, theme } of modes) {
     await expect(material.locator('textarea')).toHaveValue('Custom motor')
     await expect(page.locator('body')).toHaveJSProperty('scrollWidth', 320)
     await checkLayout(page, { width: 320, height: 700 }, 'custom cost entry')
-    await page.locator('.footer-actions .button').click()
+    await page.locator('.footer-next-action').click()
     await expect(page.locator('#package-search')).toBeVisible()
     await next(page)
     await setCostRates(page)
@@ -5177,7 +5177,7 @@ test('canceling reload or open draft retains local edits and allows returning to
 for (const viewport of [{ width: 320, height: 568 }, { width: 1366, height: 768 }]) {
   test(`draft save, update, new and reopen at ${viewport.width}px`, async ({ page }) => {
     await completeDraft(page, viewport)
-    await expect(page.locator('.footer-actions .button')).toBeEnabled()
+    await expect(page.locator('.footer-next-action')).toBeEnabled()
     await page.locator('.draft-save-action').click()
     await expect(page.locator('.draft-saved')).toContainText('0000000042')
     for (let i = 0; i < 4; i++) await page.locator('.form-footer > button').click()
@@ -5972,13 +5972,23 @@ for (const status of [126110000, 126110002]) {
     }))
     await page.goto('/')
     const card = page.locator('.recent-card .request-record').first()
-    await card.getByRole('button', { name: /^Share / }).click()
+    const shareButton = card.getByRole('button', { name: /^Share / })
+    await shareButton.click()
     const dialog = page.getByRole('dialog', { name: 'Share repair estimate' })
     await expect(dialog).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(dialog).toBeHidden()
+    await expect(shareButton).toBeFocused()
+    await shareButton.click()
+    await expect(dialog.getByRole('textbox', { name: /Recipient email address/ })).toBeFocused()
+    await page.keyboard.press('Shift+Tab')
+    await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(dialog.getByRole('textbox', { name: /Recipient email address/ })).toBeFocused()
     await expect(dialog.getByRole('button', { name: 'Send email' })).toBeDisabled()
     await dialog.getByRole('textbox', { name: /Recipient email address/ }).fill('manager@example.invalid')
     await dialog.getByRole('button', { name: 'Send email' }).click()
-    await expect(card.getByRole('status')).toContainText('The repair estimate was emailed successfully.')
+    await expect(card.getByRole('status')).toContainText('The repair estimate was queued for email.')
     expect(await page.evaluate(() => window.__sharedEstimate)).toMatchObject({
       recipient: 'manager@example.invalid',
       subject: `Repair estimate for review: RE-TEST-0001`,

@@ -2,6 +2,54 @@
 
 ## 1. Scope and evidence
 
+### PR #23 review fixes (local source; not deployed)
+
+Changes in local source only. Nothing has been published or deployed.
+
+- **Lead attribution:** Sales Lead/Rep requestor defaults apply only after a user
+  selects that Lead Source, or while that selection's requestor profile is still
+  loading. Opening or reloading a saved or submitted request keeps its saved
+  lead name and email.
+- **Pricing currency:** Page 4 pricing is current only when there are no unsaved
+  input changes, the pricing row version matches the saved draft version, and
+  the selling price matches. Both the Review gate and Continue use this check.
+  For example, a failed tax/freight save keeps pricing stale.
+- **Automatic save:** Page 4 makes at most one automatic save per request. If no
+  calculation results, Save draft or Continue retries; nothing retries on its own.
+- **Margin justification:** a negative CMII variance requires justification only
+  on Continue/Submit. Save draft no longer requires it.
+- **CMII validation:** Actual CMII and the 2026.16 suggested-price variance are
+  compared as unrounded ratios within four-decimal rounding tolerance. This
+  accepts negative midpoints rounded away from zero (sell 320 / cost 330 gives
+  -0.0313).
+- **Historical variance:** calculations before 2026.16 are still validated and
+  labelled as variance against Recommended CMII, on Page 4 and in the PDF.
+  Rows without a suggested price also use the recommended basis.
+- **CSTM material amounts:** the native `min` on unit cost is now 0. Positivity
+  is enforced with `setCustomValidity` on the full-precision value, so a valid
+  precise cost below 0.005 that displays as 0.00 can be saved. Unit cost and
+  unit sell price are normalized on blur only if edited during that focus,
+  so focusing and leaving 7.73178 or 12.3456789012 no longer rounds the stored
+  value.
+- **Share wording:** after a share request, the message now says the estimate
+  was queued for email (EN/FR). The app has only confirmed a Pending outbox
+  row, not delivery.
+- **Share dialog:**
+  - Escape closes the dialog, except while sending.
+  - Tab and Shift+Tab cycle within the dialog.
+  - Closing it returns focus to the Share button that opened it.
+- **e2e selectors:** navigation and submission use `.footer-next-action`; the
+  default mock calculation version is `2026.16`.
+
+Local evidence: `npm run lint`, `npm run build` and `npm run test:unit` (253
+tests) passed. The full Playwright suite was run on Linux against a HEAD baseline:
+147 tests fail at the baseline and 140 with these changes, and the 140 are a
+subset of the 147. No test that passed at the baseline now fails. The seven now
+passing were fixed by the selector update. The remaining failures predate this
+change; many use mock CMII values that do not match the entered selling price.
+The share tests now also cover Escape, focus restoration and Tab wrapping.
+These are mocked browser tests and do not prove tenant behaviour.
+
 ### Lead Source name schema collision (local source; not deployed)
 
 The user supplied Dev metadata showing `re_leadsourcename` is a read-only

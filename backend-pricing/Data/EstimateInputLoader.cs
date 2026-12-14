@@ -295,7 +295,8 @@ namespace RepairEstimator.Plugins.Data
                     Vendor = row.GetAttributeValue<string>(Names.EstimateMaterialLine.Vendor),
                     PartNumber = row.GetAttributeValue<string>(Names.EstimateMaterialLine.PartNumber),
                     IsKone = mode.HasValue ? (bool?)(packageReference || unlistedKone) : partType.HasValue ? (bool?)(partType == 126110000) : null,
-                    UnitSellingPrice = overridePrice ?? catalogPrice,
+                    // A zero catalog price is no selling price, so KONE lines use the markup fallback.
+                    UnitSellingPrice = overridePrice ?? (catalogPrice > 0 ? catalogPrice : null),
                     UsesCatalogSellingPrice = pricedCatalog,
                     HasSellingPriceOverride = overridePrice.HasValue,
                     MarkupPercent = markup

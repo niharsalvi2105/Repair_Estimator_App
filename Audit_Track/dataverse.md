@@ -2,6 +2,30 @@
 
 ## 1. Purpose, evidence and reading guide
 
+### PR #23 review fixes (local source; not deployed)
+
+No Dataverse table or column changed, and nothing was deployed.
+
+- **Calculation writes:** each draft save now triggers one calculation through
+  the `re_numberofequipment` update. `re_calculatedon` is no longer written by
+  an extra Save marker.
+- **Zero catalog price:** catalog KONE lines with a saved `re_unitprice` of 0 and
+  no `re_sellingprice` override are now priced with the markup fallback instead
+  of being rejected.
+- **Variance basis by calculation version:** the frontend reads
+  `re_cmiivariance` according to `re_calculationversion`.
+  - Below 2026.16: variance is measured against `re_recommendedcmii`.
+  - 2026.16 and later: variance is measured against the CMII of
+    `re_suggestedprice`, with the recommended fallback when there is no
+    suggested price.
+- **Pricing currency:** a pricing row is treated as current only when its
+  `versionnumber` matches the saved draft version and there are no unsaved
+  edits.
+- **Share outbox:** the share confirmation now says only that the request was
+  queued. It confirms the Pending outbox row, not email delivery.
+
+Local tests only; no tenant read-back was performed.
+
 ### CMII variance vs suggested price (local source; not deployed)
 
 `re_cmiivariance` now stores Actual CMII minus the CMII delivered by

@@ -250,8 +250,17 @@ export default function EstimatorWorkspace({
     )
     return () => { active = false }
   }, [session?.userId, requestorProfileAttempt])
+  // Requestor defaults apply only to a deliberate Sales Lead/Rep selection, never to a loaded snapshot.
+  const pendingLeadDefaults = useRef(false)
+  useEffect(() => { pendingLeadDefaults.current = false }, [draftId, draftReadRevision])
+  function updateRequestDetail(key: keyof RequestInputs, value: string) {
+    if (key === 're_leadsource') pendingLeadDefaults.current = value === leadSourceValues.salesLeadRep
+    updateRequestInput(key, value)
+  }
   useEffect(() => {
-    if (requestInputs.re_leadsource !== leadSourceValues.salesLeadRep || !requestorProfile) return
+    if (!pendingLeadDefaults.current || !requestorProfile) return
+    pendingLeadDefaults.current = false
+    if (requestInputs.re_leadsource !== leadSourceValues.salesLeadRep) return
     if (requestInputs.re_leadcontactname !== requestorProfile.name)
       updateRequestInput('re_leadcontactname', requestorProfile.name)
     if (requestInputs.re_leadsourceemail !== requestorProfile.email)
@@ -305,17 +314,21 @@ export default function EstimatorWorkspace({
   const mandatory = language === 'fr' ? 'Champ obligatoire.' : 'Required field.'
   const phoneError = selectedContact?.phone.trim() ? undefined : phoneNumberError(customerPhone, language)
   const negativeCmiiVariance = currentPricing?.re_cmiivariance != null && currentPricing.re_cmiivariance < 0
-  const pricingReady = !!currentPricing?.re_calculationversion &&
-    currentPricing.re_calculationversion !== 'unavailable' &&
-    Number(currentPricing.re_sellprice) === Number(requestInputs.re_sellprice)
-  const automaticBaseCalculationVersion = useRef<string | null>(null)
+  // Pricing is current only for the saved input snapshot: unsaved edits (including a failed save) make it stale.
+  const pricingCurrent = (row: PricingRecord | undefined) => !!row?.re_calculationversion &&
+    row.re_calculationversion !== 'unavailable' && !!draftVersion && !draftDirty &&
+    String(row.versionnumber) === draftVersion &&
+    Number(row.re_sellprice) === Number(requestInputs.re_sellprice)
+  const pricingReady = pricingCurrent(currentPricing)
+  // One automatic save per request; when it still yields no calculation, Save draft or Continue retries explicitly.
+  const automaticCalculationRequest = useRef<string | null>(null)
   useEffect(() => {
     if (step !== 4 || submitted || exportDelivery || draftBusy || !draftVersion ||
       !draftComplete || !currentPricing || currentPricing.re_calculationversion ||
-      automaticBaseCalculationVersion.current === draftVersion) return
-    automaticBaseCalculationVersion.current = draftVersion
+      automaticCalculationRequest.current === draftId) return
+    automaticCalculationRequest.current = draftId
     void saveDraft()
-  }, [currentPricing, draftBusy, draftComplete, draftVersion, exportDelivery, saveDraft, step, submitted])
+  }, [currentPricing, draftBusy, draftComplete, draftId, draftVersion, exportDelivery, saveDraft, step, submitted])
   const requirements = [
     { id: 'estimate-title', step: 1, valid: !!estimateTitle.trim(), navigation: true,
       message: whitespaceOnlyError(estimateTitle, language) ?? mandatory },
@@ -349,8 +362,9 @@ export default function EstimatorWorkspace({
       message: language === 'fr' ? 'Saisissez un prix de vente supérieur à zéro.' : 'Enter a selling price greater than zero.' },
     { id: 'request-re_margincomments', step: 4,
       // A stale result is re-evaluated after the automatic recalculation on Continue.
+      // Draft saves are allowed without justification; Continue and Submit require it.
       valid: !pricingReady || !negativeCmiiVariance || !!requestInputs.re_margincomments?.trim(),
-      navigation: true,
+      navigation: true, submitOnly: true,
       message: language === 'fr'
         ? 'Ajoutez une justification de marge avant de passer à la vérification.'
         : 'Add a margin justification before continuing to Review.' },
@@ -367,9 +381,7 @@ export default function EstimatorWorkspace({
   useEffect(() => {
     continueFromPricing.current = (row) => {
       if (step !== 4) return
-      const current = !!row.re_calculationversion && row.re_calculationversion !== 'unavailable' &&
-        Number(row.re_sellprice) === Number(requestInputs.re_sellprice)
-      if (!current) { setPricingNavigationAttempted(true); return }
+      if (!pricingCurrent(row)) { setPricingNavigationAttempted(true); return }
       if (row.re_cmiivariance != null && row.re_cmiivariance < 0 && !requestInputs.re_margincomments?.trim()) {
         setAttemptedFields(previous => [...new Set([...previous, 'request-re_margincomments'])])
         pendingInvalidField.current = 'request-re_margincomments'
@@ -827,7 +839,7 @@ export default function EstimatorWorkspace({
               </fieldset>
               <fieldset className="opportunity-group">
               <legend>{t.requestDetails}</legend>
-              <RequestFields stage="request" language={language} value={requestInputs} onChange={updateRequestInput}
+              <RequestFields stage="request" language={language} value={requestInputs} onChange={updateRequestDetail}
                 errors={errors} requestorName={requestorProfile?.name} requestorEmail={requestorProfile?.email}
                 requestorError={requestorProfileError}
                 onRetryRequestor={() => setRequestorProfileAttempt(attempt => attempt + 1)} />

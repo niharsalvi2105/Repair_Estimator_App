@@ -1,7 +1,7 @@
 import { jsPDF } from 'jspdf'
 import type { DraftRecord } from './draftContract'
 import type { ChoiceOption } from './draftChoices'
-import { suggestedPriceCmii, type PricingRecord } from './pricingContract.ts'
+import { cmiiVarianceBasis, suggestedPriceCmii, type PricingRecord } from './pricingContract.ts'
 
 export type EstimatePdfReferences = {
   branch: string
@@ -222,7 +222,9 @@ export function createEstimatePdf(record: DraftRecord, pricing: PricingRecord, l
     row(fr ? 'CMII recommandé' : 'Recommended CMII', percent(pricing.re_recommendedcmii))
     row(fr ? 'CMII du prix suggéré' : 'Suggested price CMII', percent(suggestedPriceCmii(pricing)))
     row(fr ? 'CMII réel' : 'Actual CMII', percent(pricing.re_actualcmii))
-    row(fr ? 'Écart CMII (vs prix suggéré)' : 'CMII variance (vs suggested price)', percent(pricing.re_cmiivariance))
+    row(cmiiVarianceBasis(pricing) === 'suggested'
+      ? fr ? 'Écart CMII (vs prix suggéré)' : 'CMII variance (vs suggested price)'
+      : fr ? 'Écart CMII (vs CMII recommandé)' : 'CMII variance (vs recommended CMII)', percent(pricing.re_cmiivariance))
     row(fr ? 'Prime AM' : 'AM incentive', money(pricing.re_amincentive))
     row(fr ? 'Prime BD' : 'BD incentive', money(pricing.re_bdincentive))
   }

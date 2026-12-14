@@ -2,6 +2,30 @@
 
 ## 1. Scope and evidence
 
+### PR #23 review fixes (local source; not deployed)
+
+Changes in local source only. No assembly has been built for or registered in
+any environment.
+
+- **Single calculation handoff:** `DraftPlugin.Save()` no longer writes a
+  trailing `re_calculatedon` marker. Execute's untagged `re_numberofequipment`
+  update remains the only pricing handoff per save, which removes the duplicate
+  full recalculation.
+- **Zero catalog price:** `EstimateInputLoader` treats a catalog KONE row with a
+  saved VK13 price of 0 and no selling-price override as having no unit selling
+  price, so the engine uses the margin fallback. Previously it returned
+  `PRICING_INPUT_INVALID`.
+
+Local evidence comes from net8.0 copies of the net462 test projects, run
+unsigned on Linux:
+
+- All pricing tests passed, including the restored single-calculation counts
+  (1/3/3, and 1 for custom lines).
+- The new test `Catalog_KONE_with_zero_saved_VK13_and_no_override_uses_markup_fallback`
+  fails without the loader change and passes with it.
+- The Drafts suite passed after the save-marker assertion was updated to expect
+  no marker.
+
 ### Partial Dev assembly rollout (2026-12-14)
 
 The user reported updating both assemblies. Read-only Dev assembly-content
