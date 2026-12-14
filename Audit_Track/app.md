@@ -2,6 +2,163 @@
 
 ## 1. Scope and evidence
 
+### Lead Source name schema collision (local source; not deployed)
+
+The user supplied Dev metadata showing `re_leadsourcename` is a read-only
+virtual choice-label attribute, not the editable name. Local UI state, draft
+payloads, validation, PDF and email mapping now use the proposed optional
+`re_leadcontactname` text column (max 100). Labels and validation are unchanged.
+The user supplied Dev metadata confirming the replacement is a writable String
+and reported updating the Drafts assembly. On 2026-12-13 the user approved
+publishing the full current build, and `pa app push` reported success to the
+existing Dev app and solution. The live bundle and Save/reload behavior have
+not yet been verified; the email flow remains undeployed. The reported clearing
+loop has not been independently reproduced. The frontend
+build, focused lint and 61 focused Node tests passed locally, including draft,
+validation, clone, PDF and email mapping coverage.
+
+After the Dev push, the user reported `RE-151|SUBMISSION_PDF_QUEUE_REQUIRED`
+on Submit. The application reports that no submission was sent; this indicates
+the delivery gate rejected the request, not that the Lead Source values were
+verified on a reopened draft. The PDF queue and email flow remain unverified.
+
+PDF-only submission (local source; not deployed): when workbook export is
+disabled, the app still generates the PDF from saved data, but accepts a
+Submitted response rather than requiring a workbook queue state. The signed
+Drafts and export plugins must store the PDF atomically before status changes,
+and the review flow must attach it. Enabled workbook export retains its
+existing queued lifecycle. Source changes are not the deployed behavior;
+submission remains blocked in Dev until coordinated rollout and acceptance.
+The mocked browser submission scenario passed with a manually entered
+Supervisor name and email and verified a PDF payload in the Submit request.
+It does not verify Dataverse persistence, flow delivery or a real recipient.
+The user approved rejecting legacy Draft Submit API calls without a PDF; the
+local plugin returns an explicit error before writes. The app already supplies
+the saved-request PDF. This API change is not deployed.
+
+The user later reported `Unsupported saved input: re_leadcontactname`. This
+message originates in the frontend saved-input guard, not the plugin's
+`Unsupported draft field` error. Current local source accepts that field; a
+read-only check of the localhost:5173 module also accepted it and the
+draft-contract tests passed. The exact app instance that produced the error
+and its loaded bundle have not been identified; stale frontend code is a
+possible cause, not a confirmed diagnosis. The displayed operation error does
+not establish whether preceding Dataverse writes succeeded. After refreshing
+localhost:5173 and reopening the same draft, the user reported that Save draft
+succeeded. Saved Lead Source values were not independently read back, and PDF
+submission and delivery remain blocked.
+
+### Lead Source Save in Dev (user-reported)
+
+After the Lead Source choice was created, the user confirmed that the dropdown
+loaded. The user then reported an in-place Drafts assembly update and a successful
+Save draft/calculation in BLA-America CNO Dev. This is user-reported runtime
+evidence, not independent verification of the deployed assembly or saved field
+values. PDF submission and email delivery remain separately gated and unverified.
+
+### Draft version in page footer (local source; not deployed)
+
+The current Dataverse draft version is now shown immediately beside the
+Continue/Submit action in the page footer, together with a working Save draft
+button. Users no longer need to return to the top toolbar to save while moving
+through the request. Unsaved new and clone workspaces show
+**Not saved / Non enregistrée**; draft, existing, cloned-after-save and
+submitted requests show their saved numeric `versionnumber`. The compact
+two-line version badge remains visible on every step and wraps cleanly on narrow
+screens for MKO, CKE and CKQ. It does not replace or alter the top status and
+request-number indicator.
+
+This is display-only and uses the existing `draftVersion` state loaded from the
+Drafts API. No Dataverse field, save payload or lifecycle behavior changes.
+The footer Save action is disabled for submitted/locked or busy requests. Local
+browser coverage checks position beside the action and updates after save
+across languages, markets and request states. Publication and tenant
+verification remain pending.
+
+### Two-decimal frontend display with precise backend values (local source; not deployed)
+
+Every user-visible numeric amount and editable monetary/cost input now displays
+two decimal places in MKO, CKE and CKQ, including CSTM unit cost, Unit Sell
+Price, catalog MD04/VK13 amounts, master-data numeric values, PDF costs/prices,
+request inputs and new/draft/submitted/clone/review surfaces. Focused inputs
+start from the two-decimal display and allow normal editing; if the user does
+not edit an existing precise value, its underlying precision is retained.
+
+This is formatting only. Draft/API state, import values and plugin calculations
+continue to preserve/round material prices and costs to ten decimals as
+specified, while labor hours retain their two-decimal backend rule. Saving an
+existing precise value without editing it does not replace it with the rounded
+display. Local unit/browser coverage checks 2-decimal rendering and unchanged
+precise persistence. No Dataverse schema, fields, formulas or plugin behavior is
+changed; publication and tenant verification remain pending.
+
+### Clone approval copy (local source; not deployed)
+
+Every new existing-request clone copies the source `re_hasbeenapproved` value
+for review in the cloned draft. The original draft/submitted request remains
+unchanged, while pricing-specific fields such as selling price and stated rate
+remain reset. Opportunity presets still omit the approval field; this behavior
+applies only when cloning an existing request.
+
+The rule is independent of market and applies to existing-request cloning for
+MKO, CKE and CKQ, including drafts and submitted records. Local unit coverage
+runs all six market/status combinations, with mocked browser coverage verifying
+the copied control after cloning. No Dataverse field, schema or plugin behavior
+changes; publication and live tenant verification remain pending.
+
+### Share dialog layout and email formatting (local source; not deployed)
+
+The PDF share dialog now uses explicit label/control rows instead of wrapping
+each label around its input. Labels cannot overlap focused inputs at narrow or
+desktop widths. The message field has a larger, vertically resizable area and a
+short help line explaining formatting preservation. The same component is used
+for MKO, CKE and CKQ, for draft and submitted estimates.
+
+Before queuing, plain text entered in the message box is converted to safe email
+HTML: blank lines and line breaks are retained, bullet lines beginning with
+`-`, `*` or `•` become list items, and numbered lines become ordered lists.
+HTML metacharacters are escaped so the message cannot inject mail markup.
+The same converted HTML is stored in the existing `re_estimateexport` share
+payload `message` and consumed by the existing Outlook action; no Dataverse
+schema or flow connector changes are required. Local unit coverage verifies
+paragraph/list preservation and escaping, and mocked browser coverage verifies
+separate label/control geometry in all three organizations. The Code App must
+be republished; live Outlook rendering and the currently deployed solution flow
+remain to be tenant-verified.
+
+### PDF display values (local source; not deployed)
+
+Download/share PDF request details now resolve Branch, Province/state,
+Equipment type and Job type to the entered Dataverse display values instead of
+printing lookup GUIDs. The document also shows the Market code (MKO/CKE/CKQ),
+choice labels without their numeric option values, localized custom-labor
+role/time labels, friendly KONE/Non-KONE part types, and package numbers rather
+than internal package IDs. Export fails with an actionable reference-data
+message if one of the four lookup values cannot be resolved, rather than
+silently writing an implementation ID.
+
+The change applies to both draft and submitted PDF generation and therefore to
+Download and the same PDF attachment used by Share. It changes presentation
+only; Dataverse fields, formulas, permissions and persistence are unchanged.
+Local unit coverage asserts that resolved labels are present and raw lookup,
+choice, labor, and package identifiers are absent. This is not published or
+tenant-verified.
+
+### Page 3 tax and freight card (local source; not deployed)
+
+Costs & scope (Page 3) now has a dedicated **Use tax & freight** card above the
+Additional details input card for MKO, CKE and CKQ. The card contains only the
+existing optional `re_usetax` and `re_freight` request fields; blank remains 0%.
+The fields are no longer rendered on Page 4 and remain available on the same
+Page 3 component when editing a draft, opening an existing request, or working
+on a clone. The CSTM editor also keeps the card visible.
+
+Review shows Tax/Freight in a separate read-only group. Saving uses the same
+Dataverse fields and payload mappings, so no schema or calculation changes are
+introduced. Local mocked coverage verifies card order, editability, persistence
+and removal from Page 4 across all three organizations. This is source-level
+evidence only; the change has not been published or tenant-verified.
+
 ### Pilot-readiness master check (local source; not deployed)
 
 A full regression pass before pilot hand-over found and fixed:
@@ -32,13 +189,23 @@ requests must answer the mandatory approval question again, by design.
 ### Page 4 selling-price recalculation and margin gate (local source; not deployed)
 
 On Pricing & margin, Selling Price is now marked required and must be greater
-than zero before Continue can open Review. A valid entered selling price
+than zero before Continue can open Review. Moving forward from Costs & scope
+automatically saves the draft and runs Dataverse pricing, so the Pricing &
+Margin Overview appears on Page 4 even before a selling price is entered. The
+normal Calculate/Recalculate button is removed from Page 4 and Review; read
+retry remains available after a failed pricing read. If an existing draft has a
+version but no saved calculation, Page 4 automatically requests that one
+base calculation. Submitted records with saved pricing load read-only without
+writing. A valid entered selling price
 automatically saves the draft and runs the Dataverse pricing calculation after
-a short debounce; the Pricing & Margin Overview then refreshes from the newly
+a three-second typing pause; the Pricing & Margin Overview then refreshes from the newly
 saved version. The draft is not submitted, and Continue remains blocked while
 the current pricing result is stale, unavailable or still loading.
 
-The saved `re_cmiivariance` controls the second gate. A negative variance makes
+The saved `re_cmiivariance` controls the second gate. Variance is measured
+against the suggested selling price margin (shown as "Suggested price CMII"
+next to Recommended CMII on Page 4 and in the PDF), so it is negative only when
+the selling price is below the suggested price. A negative variance makes
 Comments on booked vs recommended margin required and blocks Continue or Submit
 until `re_margincomments` contains a non-whitespace justification. A fresh
 non-negative result does not require the comment. Recalculation deliberately
@@ -46,6 +213,12 @@ allows an empty comment so a user can improve the selling price and replace an
 old negative result; the gate is then re-evaluated against the fresh result.
 Fields, labels and errors are presented in English and French, with focus sent
 to the invalid field.
+
+Billing plan is required before Continue can leave Page 4. It remains optional
+for Save draft, so a partially completed draft can still be persisted, but a
+blank `re_billingplan` now shows its inline Page 4 error and keeps focus on the
+control instead of allowing Review and failing only at Submit. This applies to
+new, draft, existing, submitted/read-only and clone flows in MKO, CKE and CKQ.
 
 Affected frontend-to-Dataverse mappings are unchanged: `re_sellprice`,
 `re_cmiivariance` and `re_margincomments` retain their existing definitions.
@@ -1313,9 +1486,16 @@ Source: [PricingSummary](../src/PricingSummary.tsx), [pricing repository](../src
 - Server decides acceptance and required billing/margin rules. Frontend checks server status/export response, not just transport success.
 - Submitted estimate opens Review; queued export is Draft but edit-locked. Export delivery status is shown and periodically refreshed from server.
 - In current source pending delivery polling schedules5-second refreshes, up to60 pending attempts. It does not continuously monitor forever.
-- Legacy Submit sends no email. Enabled automation can queue workbook/email delivery; current verified switch was disabled in the preceding Dataverse audit. Do not change held activation based on this document.
+- Current Submit saves first, builds a Submitted-marked PDF from the saved request and pricing, then sends that PDF with the submit request. The enabled export queue freezes it with the workbook snapshot; the review-email flow attaches the PDF. If PDF delivery is not enabled, submission fails explicitly rather than silently sending without the attachment. API submissions without a PDF use the legacy path only when export configuration is absent or disabled.
+- The separate workbook delivery is unchanged; this change adds the PDF to the review email, not to the workbook-email attachment list. The export switch was read as disabled in the prior Dev audit and was not enabled here.
 
 Source: [App](../src/App.tsx), [submission display](../src/data/submissionDelivery.ts), [workspace Review](../src/EstimatorWorkspace.tsx).
+
+### Submit PDF attachment (local source; not deployed)
+
+The Submit action saves current inputs, renders the PDF from that server-saved request and saved pricing, marks the PDF Submitted, and passes its filename/base64 in the submit request. The Drafts plugin validates the PDF and queues it with the immutable export snapshot; the generated review-email flow reads the linked export payload and attaches it as `application/pdf`. Missing PDF delivery configuration or a failed queue returns an explicit error and does not submit. API callers that omit a PDF use the legacy direct path only when export configuration is absent or disabled; enabled export configuration rejects a missing PDF.
+
+No new Dataverse columns or workbook attachment behavior are introduced. Focused Node tests passed 44/44; the TypeScript build and changed-file ESLint passed; the backend pricing/plugin suite passed 179/179 and the Drafts console harness passed. Coverage includes saved-record PDF generation, request limits, queue persistence, configuration gating and generated email attachment mapping. No flow/app deployment, tenant verification or real submission email was performed for this change; the Dev export configuration remains a prerequisite.
 
 ## 10. Other pages and controls
 
@@ -1579,3 +1759,4 @@ npx playwright test -g "affected behavior" --reporter=line --workers=1
 | Accelerated customer verification,2026-11-05 | No app control/data-wiring or publication change | Four bounded parallel read-only verification requests return the same source-mapped values; serial writes, identity/source guards and full read-back remain. Live500-Account read comparison8.67s versus3.54s is not a full-import ETA. Accelerated1,000-row pilot checkpointed38,511 total Accounts; Contacts pending.57 Python tests passed. Editable master fallback and updated lookup app/API publication remain unfinished |
 | Further verified import batches,2026-11-05 | No frontend publication or UI change | Account report reached41,511 verified; ten further Equipment batches added354 verified existing rows (474 total), with branch/location/GUID retained and782 context/44 parent deferrals,318,730 pending and108,370 quarantines.58 Python tests passed. Contacts have no verified rows yet and are queued; checklist renderer now labels that explicitly when reloaded. All-data completion and published autofetch/edit/writeback remain unverified |
 | Customer-independent local navigation,2026-11-05 | User approved Continue without Account/Contact while retaining Save/Submit requirements; branch/building/equipment type and step2 equipment/package gates unchanged | Five focused EN/FR Playwright tests passed, including reaching Review with blank customer email, retained inputs on Back, no draft writes, disabled Save/Submit and existing Account/Contact selection/read-only behavior. TypeScript/Vite build passed with existing chunk-size warning. Tests mock Dataverse; source change not published and no live-app acceptance claim. Importer contracts/master records unchanged; saved server pricing still requires a valid save |
+| Required Lead Source header fields | Request step requires Lead Source, Lead Source Name and Lead Source Email. Name/email fields render after a source is selected; helper text explains this. Sales Lead/Rep uses authenticated caller `systemuser.fullname` and `internalemailaddress` as read-only autofill; Supervisor and Technician require manually entered name/email. Lead-source values are cleared when switching to a manual source. Valid email is enforced; local PDF and email source include all three fields. The local choice loader now maps `re_leadsource` to the verified Dev global choice `re_re_leadsourcechoice`. New requests and clones require a fresh selection; clones/presets intentionally do not reuse requestor-specific fields. | The user reported saving after the earlier app publication. On 2026-12-14 both revised plugin assemblies were verified in Dev, but the corrected frontend mapping and PDF attachment flow remain undeployed. This is a partial, unsafe rollout: do not Submit until the coordinated flow and lock changes are reviewed and verified. Dev metadata returned English choice labels but no French labels. See `dataverse.md` and `plugin.md` for evidence. |

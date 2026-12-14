@@ -180,13 +180,29 @@
   border-top: 1px solid var(--border);
 }
 .share-estimate-dialog { width: min(600px, calc(100vw - 32px)); }
-.share-estimate-dialog > .field-label { margin-top: 12px; }
-.share-estimate-dialog .field-label { gap: 6px; font-size: 13px; }
+.share-estimate-dialog .share-form-field {
+  display: grid;
+  gap: 7px;
+  margin-top: 14px;
+}
+.share-estimate-dialog .share-form-field > label {
+  min-width: 0;
+  color: #45617f;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.35;
+}
 .share-estimate-dialog .field-help,
 .share-estimate-dialog .field-error { margin: 5px 0 0; font-size: 12px; }
 .share-estimate-dialog .text-input { min-height: 44px; }
 .share-estimate-dialog .text-input:focus { box-shadow: 0 0 0 3px rgb(20 80 245 / 12%); }
-.share-estimate-dialog .request-textarea { min-height: 110px; max-height: 180px; resize: vertical; }
+.share-estimate-dialog .request-textarea {
+  min-height: 132px;
+  max-height: min(260px, 38vh);
+  padding: 11px 13px;
+  line-height: 1.55;
+  resize: vertical;
+}
 .share-error {
   display: grid;
   gap: 3px;
@@ -3088,7 +3104,41 @@ select.text-input {
 
 .footer-actions {
   display: flex;
+  align-items: center;
+  min-width: 0;
   gap: 9px;
+}
+
+.footer-actions .button {
+  min-width: 0;
+  white-space: normal;
+}
+
+.footer-draft-version {
+  display: grid;
+  align-content: center;
+  min-height: 44px;
+  padding: 5px 12px;
+  border: 1px solid #dce6f2;
+  border-radius: 8px;
+  color: #45617f;
+  background: #f6f9fd;
+  white-space: nowrap;
+}
+
+.footer-draft-version small {
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: .05em;
+  text-transform: uppercase;
+}
+
+.footer-draft-version strong {
+  margin-top: 2px;
+  color: #173c62;
+  font-size: 13px;
+  line-height: 1.2;
 }
 
 @media (max-width: 1050px) {
@@ -3423,12 +3473,33 @@ select.text-input {
 
   .form-footer {
     align-items: stretch;
+    flex-wrap: wrap;
   }
 
   .form-footer > .button,
   .footer-actions,
   .footer-actions .button {
     flex: 1 1 auto;
+  }
+
+  .footer-draft-version {
+    flex: 0 0 auto;
+    justify-items: center;
+  }
+}
+
+@media (max-width: 520px) {
+  .footer-actions {
+    flex-wrap: wrap;
+  }
+
+  .footer-draft-version,
+  .footer-save-action {
+    flex: 1 1 calc(50% - 5px);
+  }
+
+  .footer-next-action {
+    flex: 1 1 100%;
   }
 }
 

@@ -93,6 +93,11 @@ namespace RepairEstimator.Plugins.Automation
                 local.Context.OutputParameters["ResultJson"] = ExportSnapshot.Serialize(QueueShare(local, command));
                 return;
             }
+            if (command.operation == "submissionpdf")
+            {
+                local.Context.OutputParameters["ResultJson"] = ExportSnapshot.Serialize(StoreSubmissionPdf(local, command));
+                return;
+            }
             var authorizedFlowUser = flowUser;
             if (authorizedFlowUser == Guid.Empty)
             {
@@ -177,11 +182,68 @@ namespace RepairEstimator.Plugins.Automation
             [DataMember] public string attachmentBase64;
         }
 
+        [DataContract]
+        sealed class SubmissionDraft
+        {
+            [DataMember] public string id { get; set; }
+            [DataMember] public string mode { get; set; }
+            [DataMember] public ExportPdfAttachment submissionPdf { get; set; }
+        }
+
+        [DataContract]
+        sealed class SubmissionPdfPayload
+        {
+            [DataMember] public ExportPdfAttachment submissionPdf;
+        }
+
+        ExportResponse StoreSubmissionPdf(LocalContext local, ExportCommand command)
+        {
+            if (!Guid.TryParse(command.estimateId, out var estimateId))
+                throw new InvalidPluginExecutionException("RE-149|EXPORT_COMMAND_REQUIRED");
+            var ancestor = local.Context.ParentContext;
+            while (ancestor != null && ancestor.MessageName != "re_DraftEstimate") ancestor = ancestor.ParentContext;
+            var draft = ancestor == null || !ancestor.InputParameters.Contains("InputJson")
+                ? null : ExportSnapshot.Deserialize<SubmissionDraft>(ancestor.InputParameters["InputJson"] as string);
+            if (draft == null || draft.mode != "submit" || !Guid.TryParse(draft.id, out var draftId) ||
+                draftId != estimateId || draft.submissionPdf == null ||
+                draft.submissionPdf.filename != command.filename ||
+                draft.submissionPdf.attachmentBase64 != command.attachmentBase64)
+                throw new InvalidPluginExecutionException("RE-149|EXPORT_COMMAND_REQUIRED");
+            var pdf = ValidateSubmissionPdf(command);
+            if (pdf == null) throw new InvalidPluginExecutionException("RE-151|SUBMISSION_PDF_REQUIRED");
+            var header = local.UserService.Retrieve(Names.Estimate.Entity, estimateId,
+                new ColumnSet("ownerid", "re_estimatestatus", "statecode"));
+            if (header.GetAttributeValue<OptionSetValue>("statecode")?.Value != 0 ||
+                header.GetAttributeValue<OptionSetValue>(Names.Estimate.Status)?.Value != Labels.DraftStatus)
+                throw new InvalidPluginExecutionException("RE-130|ESTIMATE_LOCKED");
+            var key = "submissionpdf:" + estimateId.ToString("D");
+            var existing = new QueryExpression(Table) { ColumnSet = new ColumnSet(false), TopCount = 1 };
+            existing.Criteria.AddCondition("re_submissionkey", ConditionOperator.Equal, key);
+            if (local.SystemService.RetrieveMultiple(existing).Entities.Count != 0)
+                throw new InvalidPluginExecutionException("RE-154|SUBMISSION_PDF_EXISTS");
+            var requestId = Guid.NewGuid();
+            var payload = ExportSnapshot.Serialize(new SubmissionPdfPayload { submissionPdf = pdf });
+            local.Context.SharedVariables[TrustedWrite] = estimateId;
+            var request = new Entity(Table, requestId);
+            request["re_name"] = "Submission PDF " + requestId.ToString("D");
+            request["re_estimate"] = new EntityReference(Names.Estimate.Entity, estimateId);
+            request["ownerid"] = header.GetAttributeValue<EntityReference>("ownerid");
+            request["re_submissionkey"] = key;
+            request["re_revision"] = "submissionpdf";
+            request["re_payload"] = payload;
+            request["re_payloadhash"] = ExportSnapshot.Hash(payload);
+            request["re_outputmode"] = "submissionpdf";
+            request["re_deliverystate"] = "stored";
+            local.SystemService.Create(request);
+            return Response(request);
+        }
+
         ExportResponse Queue(LocalContext local, ExportCommand command)
         {
             Guid id;
             if (!Guid.TryParse(command.estimateId, out id) || (command.mode != "sample" && command.mode != "expanded"))
                 throw new InvalidPluginExecutionException("RE-149|EXPORT_COMMAND_REQUIRED");
+            var submissionPdf = ValidateSubmissionPdf(command);
             // Access is checked with the caller before any system-service write.
             var header = local.UserService.Retrieve(Names.Estimate.Entity, id, new ColumnSet(true));
             var existing = header.GetAttributeValue<EntityReference>(HeaderRequest);
@@ -210,7 +272,8 @@ namespace RepairEstimator.Plugins.Automation
             Update(local.UserService, calculated);
             header = local.UserService.Retrieve(Names.Estimate.Entity, id, new ColumnSet(true));
             var requestId = Guid.NewGuid();
-            var payload = ExportSnapshot.Serialize(ExportSnapshot.Capture(local.UserService, header, requestId, command.mode));
+            var payload = ExportSnapshot.Serialize(ExportSnapshot.Capture(
+                local.UserService, header, requestId, command.mode, submissionPdf));
             var request = new Entity(Table, requestId);
             request["re_name"] = requestId.ToString("D");
             request["re_estimate"] = new EntityReference(Names.Estimate.Entity, id);
@@ -226,6 +289,23 @@ namespace RepairEstimator.Plugins.Automation
             link[HeaderRequest] = new EntityReference(Table, requestId);
             Update(local.UserService, link);
             return Response(request);
+        }
+
+        static ExportPdfAttachment ValidateSubmissionPdf(ExportCommand command)
+        {
+            if (string.IsNullOrEmpty(command.filename) && string.IsNullOrEmpty(command.attachmentBase64))
+                return null;
+            if (string.IsNullOrWhiteSpace(command.filename) || command.filename.Length > 200 ||
+                !command.filename.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase) ||
+                string.IsNullOrWhiteSpace(command.attachmentBase64) || command.attachmentBase64.Length > 600000)
+                throw new InvalidPluginExecutionException("RE-151|SUBMISSION_PDF_INVALID");
+            byte[] attachment;
+            try { attachment = Convert.FromBase64String(command.attachmentBase64); }
+            catch (FormatException) { throw new InvalidPluginExecutionException("RE-151|SUBMISSION_PDF_INVALID"); }
+            if (attachment.Length < 5 || attachment[0] != 0x25 || attachment[1] != 0x50 || attachment[2] != 0x44 ||
+                attachment[3] != 0x46 || attachment[4] != 0x2D)
+                throw new InvalidPluginExecutionException("RE-151|SUBMISSION_PDF_INVALID");
+            return new ExportPdfAttachment { filename = command.filename, attachmentBase64 = command.attachmentBase64 };
         }
 
         static ExportResponse Response(Entity request)

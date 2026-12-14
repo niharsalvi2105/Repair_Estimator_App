@@ -10,6 +10,9 @@ class Program
     static List<Field> Valid() => new List<Field> {
         new Field { key = "re_proposallanguage", value = "126110000" },
         new Field { key = "re_timecategory", value = "126110000" },
+        new Field { key = "re_leadsource", value = "126110000" },
+        new Field { key = "re_leadcontactname", value = "Repair Requestor" },
+        new Field { key = "re_leadsourceemail", value = "requestor@example.invalid" },
         new Field { key = "re_usetax", value = "5" },
         new Field { key = "re_freight", value = "14" },
     };
@@ -59,6 +62,9 @@ class Program
         Reject(new List<Field>());
         var fields = Valid(); fields.Add(new Field { key = "re_sellprice", value = "-1" }); Reject(fields);
         fields = Valid(); fields.Add(new Field { key = "re_estimatestatus", value = "126110002" }); Reject(fields);
+        fields = Valid(); fields.RemoveAll(field => field.key == "re_leadsource"); Reject(fields);
+        fields = Valid(); fields.Find(field => field.key == "re_leadsource").value = "126110003"; Reject(fields);
+        fields = Valid(); fields.Find(field => field.key == "re_leadsourceemail").value = "not-an-email"; Reject(fields);
         fields = Valid(); fields.Add(new Field { key = "re_numberoftechs", value = "4" }); Reject(fields);
         fields = Valid(); fields.Add(new Field { key = "re_usetax", value = "10" }); Reject(fields);
         fields = Valid(); fields[2].value = "101"; Reject(fields);
@@ -66,7 +72,7 @@ class Program
         Apply.Invoke(null, new object[] { new Entity(), fields, true });
         fields = Valid(); fields.Add(new Field { key = "re_competingbids", value = "126110003" });
         Apply.Invoke(null, new object[] { new Entity(), fields, true });
-        Console.WriteLine("9 backend field validation cases passed.");
+        Console.WriteLine("Backend field validation cases passed.");
         DraftServiceTests.RunAll();
     }
 }

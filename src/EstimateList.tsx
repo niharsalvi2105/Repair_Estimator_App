@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react'
-import { getTransactionCurrencyCode, listEstimates, type EstimateSummary } from './data/repairEstimatorRepository'
+import {
+  listEstimates, type EstimateSummary,
+} from './data/repairEstimatorRepository'
 import { DataverseError } from './data/dataverseOperation'
 import type { Market } from './data/estimateQuery'
 import { draftOperation } from './data/draftRepository'
-import { choiceOptionSets } from './data/draftChoices'
-import { getDraftChoices } from './data/draftChoiceRepository'
 import { shareErrorMessage, validRecipientList } from './data/estimateShareValidation'
 import { sendEstimateShare } from './data/estimateShare'
 
@@ -143,22 +143,8 @@ function PagedEstimateList({ language, market, ownerId, onOpen, onClone, busy = 
       if (saved.id.toLowerCase() !== id.toLowerCase() || ![126110000, 126110002].includes(saved.status ?? -1))
         throw new Error('This request is no longer an available draft or submitted estimate.')
       if (!saved.version) throw new Error('The saved request has no version. Reload the request before downloading.')
-      const [{ getSavedPricing }, { createEstimatePdf, estimatePdfFilename }] = await Promise.all([
-        import('./data/pricingRepository'),
-        import('./data/estimatePdf'),
-      ])
-      const choiceKeys = saved.fields.filter((field) => field.value && field.key in choiceOptionSets)
-        .map((field) => field.key)
-      const [pricing, choices] = await Promise.all([
-        getSavedPricing(saved.id, saved.version),
-        choiceKeys.length
-          ? getDraftChoices(choiceKeys)
-          : Promise.resolve({}),
-      ])
-      const currencyCode = await getTransactionCurrencyCode(pricing._transactioncurrencyid_value)
-      const pdf = createEstimatePdf(saved, pricing, language, currencyCode, choices)
-      const blob = pdf.output('blob')
-      const filename = estimatePdfFilename(saved)
+      const { createSavedEstimatePdf } = await import('./data/estimatePdfDocument')
+      const { blob, filename } = await createSavedEstimatePdf(saved, language)
       if (action === 'share') {
         const file = new File([blob], filename, { type: 'application/pdf' })
         const subject = language === 'fr'
@@ -332,21 +318,31 @@ function PagedEstimateList({ language, market, ownerId, onOpen, onClone, busy = 
                 : 'The latest saved PDF will be sent for review and approval.'}</span>
             </div>
           </div>
-          <label className="field-label">
-            {language === 'fr' ? 'Adresse(s) du destinataire' : 'Recipient email address(es)'}<span className="required">*</span>
-            <input className="text-input" type="text" inputMode="email" required autoFocus
+          <div className="share-form-field">
+            <label htmlFor="share-recipient">
+              {language === 'fr' ? 'Adresse(s) du destinataire' : 'Recipient email address(es)'}<span className="required">*</span>
+            </label>
+            <input id="share-recipient" className="text-input" type="text" inputMode="email" required autoFocus
               placeholder={language === 'fr' ? 'responsable@entreprise.com; approbateur@entreprise.com' : 'manager@company.com; approver@company.com'}
               aria-describedby="share-recipient-help" aria-invalid={!validRecipients(shareRecipient)}
               value={shareRecipient} onChange={(event) => setShareRecipient(event.target.value)} />
-          </label>
-          <p id="share-recipient-help" className={shareRecipient && !validRecipients(shareRecipient) ? 'field-error' : 'field-help'}>
-            {shareRecipient && !validRecipients(shareRecipient) ? t.recipientInvalid : t.recipientHelp}
-          </p>
-          <label className="field-label">
-            {language === 'fr' ? 'Message' : 'Message to recipient'}<span className="required">*</span>
-            <textarea className="text-input request-textarea" required rows={6}
+            <p id="share-recipient-help" className={shareRecipient && !validRecipients(shareRecipient) ? 'field-error' : 'field-help'}>
+              {shareRecipient && !validRecipients(shareRecipient) ? t.recipientInvalid : t.recipientHelp}
+            </p>
+          </div>
+          <div className="share-form-field">
+            <label htmlFor="share-message">
+              {language === 'fr' ? 'Message au destinataire' : 'Message to recipient'}<span className="required">*</span>
+            </label>
+            <textarea id="share-message" className="text-input request-textarea" required rows={7}
+              aria-describedby="share-message-help"
               value={shareMessage} onChange={(event) => setShareMessage(event.target.value)} />
-          </label>
+            <p id="share-message-help" className="field-help">
+              {language === 'fr'
+                ? 'Les paragraphes, sauts de ligne et puces saisies sont conservés dans le courriel.'
+                : 'Paragraphs, line breaks, and bullet points are preserved in the email.'}
+            </p>
+          </div>
           {downloadFeedback?.id === shareTarget.id && downloadFeedback.error &&
             <div className="share-error" role="alert">
               <strong>{language === 'fr' ? 'Le courriel n’a pas été envoyé' : 'Email was not sent'}</strong>

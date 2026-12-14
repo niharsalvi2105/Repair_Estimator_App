@@ -1,5 +1,6 @@
 import { Re_EstimateExportService } from '../generated/services/Re_EstimateExportService'
 import { unwrap } from './dataverseOperation'
+import { formatShareMessageHtml } from './estimateShareValidation'
 
 export type EstimateShareInput = {
   recipient: string
@@ -14,7 +15,7 @@ export async function sendEstimateShare(file: File, input: EstimateShareInput): 
     estimateId: input.estimateId,
     recipient: input.recipient,
     subject: input.subject,
-    message: input.message,
+    message: formatShareMessageHtml(input.message),
     filename: file.name,
     attachmentBase64: await blobToBase64(file),
   }))
@@ -24,7 +25,7 @@ export async function sendEstimateShare(file: File, input: EstimateShareInput): 
   if (!response.requestId) throw new Error('The sharing request was not queued.')
 }
 
-async function blobToBase64(blob: Blob): Promise<string> {
+export async function blobToBase64(blob: Blob): Promise<string> {
   const bytes = new Uint8Array(await blob.arrayBuffer())
   let binary = ''
   for (let index = 0; index < bytes.length; index += 0x8000)

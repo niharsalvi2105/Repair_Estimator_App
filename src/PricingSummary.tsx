@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { getSavedPricing } from './data/pricingRepository'
-import type { PricingRecord } from './data/pricingContract'
+import { suggestedPriceCmii, type PricingRecord } from './data/pricingContract'
 import { formatReportingTime } from './data/reportingTime'
 import { pricingUnavailableMessage } from './data/requestValidation'
 import { cmiiGaugeShare, pricingComposition } from './data/pricingPresentation'
@@ -32,16 +32,14 @@ type Props = {
   language: 'en' | 'fr'
   currencies: { id: string; code: string }[]
   submitted?: boolean
-  calculate: () => Promise<void>
   calculating: boolean
-  canCalculate: boolean
   calculationError?: string
   loadPricing?: (id: string, version: string, refresh?: boolean) => Promise<PricingRecord>
   onResult?: (row: PricingRecord | undefined) => void
 }
 
 export function PricingSummary({ id, version, dirty, language, currencies, submitted = false,
-  calculate, calculating, canCalculate, calculationError, loadPricing = getSavedPricing, onResult }: Props) {
+  calculating, calculationError, loadPricing = getSavedPricing, onResult }: Props) {
   const [result, setResult] = useState<{ id: string; version: string; row?: PricingRecord; error?: string }>()
   const [retry, setRetry] = useState(0)
   useEffect(() => {
@@ -70,20 +68,18 @@ export function PricingSummary({ id, version, dirty, language, currencies, submi
   const fr = language === 'fr'
   const t = fr ? {
     title: 'Résumé des prix et du CMII', subtitle: 'Résultats enregistrés du calcul Dataverse. Aucun calcul dans le navigateur.',
-    unsaved: 'Cliquez sur Calculer pour obtenir les prix et le CMII.',
-    stale: 'Modifications non enregistrées : résultats obsolètes. Cliquez sur Recalculer pour utiliser les valeurs actuelles.',
-    calculate: 'Calculer', recalculate: 'Recalculer', calculating: 'Calcul en cours…',
-    calculateHelp: 'Le calcul enregistre le brouillon et utilise les règles de tarification Dataverse. Il ne soumet pas le devis.',
-    required: 'Complétez les champs obligatoires avant de calculer.',
+    unsaved: 'Le calcul s’enregistre automatiquement avant l’affichage des prix.',
+    stale: 'Modifications non enregistrées : les résultats seront actualisés automatiquement.',
+    calculating: 'Calcul en cours…',
     loading: 'Chargement des prix enregistrés…', retry: 'Réessayer',
     unavailable: 'Calcul des prix indisponible. Vérifiez les données et la configuration avec votre administrateur.',
-    notCalculated: 'Aucun calcul enregistré. Cliquez sur Recalculer pour lancer le calcul.',
+    notCalculated: 'Aucun calcul enregistré. Enregistrez le brouillon pour lancer le calcul.',
     error: 'Impossible de charger les prix. Le brouillon enregistré n’est pas modifié.',
-    calculationFailed: 'Le calcul n’a pas abouti. Corrigez le problème ci-dessous, puis réessayez.',
+    calculationFailed: 'Le calcul n’a pas abouti. Corrigez le problème, puis sélectionnez Enregistrer le brouillon.',
     cost: 'Coût réel total', sell: 'Prix de vente saisi', suggested: 'Prix de vente suggéré',
     base: 'CMII cible de base', recommended: 'CMII recommandé', actual: 'CMII réel',
-    variance: 'Écart de CMII', am: 'Prime AM', bd: 'Prime BD',
-    negative: 'Le prix de vente est inférieur au coût. Vérifiez le prix et justifiez la marge avant toute soumission.',
+    suggestedCmii: 'CMII du prix suggéré', variance: 'Écart de CMII (vs prix suggéré)', am: 'Prime AM', bd: 'Prime BD',
+    negative: 'Le prix de vente est inférieur au prix de vente suggéré. Vérifiez le prix et justifiez la marge avant toute soumission.',
     footer: 'Calcul enregistré', draft: 'Brouillon uniquement — ni devis approuvé ni soumission.',
     currency: 'La devise du calcul est inconnue. Rechargez les références avant de consulter les montants.',
     overview: 'Vue d’ensemble des prix et des marges', composition: 'Composition du coût',
@@ -94,23 +90,21 @@ export function PricingSummary({ id, version, dirty, language, currencies, submi
     chartHelp: 'Les autres ajouts excluent la main-d’œuvre et les matériaux personnalisés, déjà présentés séparément. La taxe et le fret sont inclus dans leurs coûts enregistrés respectifs.',
     chartUnavailable: 'Répartition indisponible : les composantes enregistrées sont incomplètes ou ne concordent pas avec le coût total.',
     zeroCost: 'Aucun coût à répartir.', gaugeLimit: 'L’arc est limité de 0 à 100 %. La valeur réelle enregistrée est affichée sans limite.',
-    noActual: 'Saisissez un prix de vente et recalculez pour obtenir le CMII réel.',
+    noActual: 'Saisissez un prix de vente; le CMII sera actualisé automatiquement.',
   } : {
     title: 'Pricing & CMII summary', subtitle: 'Saved Dataverse calculation results. No browser-side pricing.',
-    unsaved: 'Select Calculate to get pricing and CMII.',
-    stale: 'Unsaved changes: results are out of date. Select Recalculate to use your current inputs.',
-    calculate: 'Calculate', recalculate: 'Recalculate', calculating: 'Calculating…',
-    calculateHelp: 'Calculating saves your draft and uses Dataverse pricing rules. It does not submit the estimate.',
-    required: 'Complete the required fields before calculating.',
+    unsaved: 'Pricing is saved and calculated automatically before it is displayed.',
+    stale: 'Unsaved changes: results will be refreshed automatically.',
+    calculating: 'Calculating…',
     loading: 'Loading saved pricing…', retry: 'Retry',
     unavailable: 'Pricing is unavailable. Ask your administrator to check the inputs and configuration.',
-    notCalculated: 'No saved calculation. Select Recalculate to run pricing.',
+    notCalculated: 'No saved calculation. Save the draft to run pricing.',
     error: 'Pricing could not be loaded. Your saved draft is unchanged.',
-    calculationFailed: 'Calculation did not complete. Resolve the issue below, then try again.',
+    calculationFailed: 'Calculation did not complete. Resolve the issue, then select Save draft.',
     cost: 'Total true cost', sell: 'Entered selling price', suggested: 'Suggested selling price',
     base: 'Base target CMII', recommended: 'Recommended CMII', actual: 'Actual CMII',
-    variance: 'CMII variance', am: 'AM incentive', bd: 'BD incentive',
-    negative: 'Selling price is below cost. Review the price and provide margin justification before submission.',
+    suggestedCmii: 'Suggested price CMII', variance: 'CMII variance (vs suggested price)', am: 'AM incentive', bd: 'BD incentive',
+    negative: 'Selling price is below the suggested selling price. Review the price and provide margin justification before submission.',
     footer: 'Saved calculation', draft: 'Draft only — not an approved quote or submission.',
     currency: 'The calculation currency is unknown. Reload reference data before reviewing amounts.',
     overview: 'Pricing & Margin Overview', composition: 'Price Composition',
@@ -121,7 +115,7 @@ export function PricingSummary({ id, version, dirty, language, currencies, submi
     chartHelp: 'Other additional costs exclude custom labor and material, shown separately. Tax and freight remain within their respective saved costs.',
     chartUnavailable: 'Composition unavailable: saved components are incomplete or do not reconcile with the total cost.',
     zeroCost: 'No cost to distribute.', gaugeLimit: 'The arc is limited to 0–100%. The actual saved value is displayed without a limit.',
-    noActual: 'Enter a selling price and recalculate to obtain actual CMII.',
+    noActual: 'Enter a selling price; actual CMII will update automatically.',
   }
   const current = result?.id === id && result.version === version ? result : undefined
   const row = current?.row
@@ -144,15 +138,6 @@ export function PricingSummary({ id, version, dirty, language, currencies, submi
         : fr ? 'Calcul du brouillon uniquement — aucune soumission' : 'Draft calculation only — does not submit the estimate'}</span>
     </div>
     <p className="pricing-summary-caption">{t.title}</p>
-    {!submitted && <div className="pricing-actions">
-      <button type="button" className="button primary pricing-calculate-action"
-        disabled={calculating || !canCalculate} aria-busy={calculating}
-        aria-describedby="pricing-calculate-help" onClick={() => void calculate()}>
-        {calculating ? t.calculating : version ? t.recalculate : t.calculate}
-      </button>
-      <p className="field-help" id="pricing-calculate-help">{t.calculateHelp}
-        {!canCalculate && !calculating && ` ${t.required}`}</p>
-    </div>}
     {calculationError && <div className="error-box pricing-calculation-error" role="alert">
       <strong>{t.calculationFailed}</strong>
       <span>{calculationError}</span>
@@ -229,12 +214,13 @@ export function PricingSummary({ id, version, dirty, language, currencies, submi
                       </figure>
                       <dl className="pricing-margins">
                         {([
-                          [t.base, percent(row.re_basetargetcmii), 'target'],
-                          [t.recommended, percent(row.re_recommendedcmii), 'star'],
+                          [t.base, percent(row.re_basetargetcmii), 'target', 0],
+                          [t.recommended, percent(row.re_recommendedcmii), 'star', 1],
+                          [t.suggestedCmii, percent(suggestedPriceCmii(row)), 'tag', 1],
                           [t.variance, row.re_cmiivariance == null ? '—'
-                            : `${new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(row.re_cmiivariance * 100)} ${fr ? 'points de pourcentage' : 'percentage points'}`, 'chart'],
-                        ] as const).map(([label, value, icon], index) => <div key={label}
-                          className={`pricing-margin-${index}${index === 2 && row.re_cmiivariance != null && row.re_cmiivariance < 0 ? ' is-negative' : ''}`}>
+                            : `${new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(row.re_cmiivariance * 100)} ${fr ? 'points de pourcentage' : 'percentage points'}`, 'chart', 2],
+                        ] as const).map(([label, value, icon, tone]) => <div key={label}
+                          className={`pricing-margin-${tone}${tone === 2 && row.re_cmiivariance != null && row.re_cmiivariance < 0 ? ' is-negative' : ''}`}>
                           <dt><PricingIcon name={icon} />{label}</dt><dd>{value}</dd>
                         </div>)}
                       </dl>
@@ -249,7 +235,7 @@ export function PricingSummary({ id, version, dirty, language, currencies, submi
                     </div>)}</dl>
                   </section>
                 </div>
-                {row.re_actualcmii != null && row.re_actualcmii < 0 && <p className="draft-notice">{t.negative}</p>}
+                {row.re_cmiivariance != null && row.re_cmiivariance < 0 && <p className="draft-notice">{t.negative}</p>}
                 <p className="field-help">{t.footer}: {formatReportingTime(row.re_calculatedon!, locale)} · {row.re_calculationversion} · {currency}</p>
               </>}
     <p className="field-help">{submitted

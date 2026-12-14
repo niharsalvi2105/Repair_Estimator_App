@@ -153,7 +153,12 @@ namespace RepairEstimator.Plugins.Pricing
             if (i.SellPrice > 0m)
             {
                 r.ActualCmii = Math.Round((i.SellPrice - r.TotalTrueCost) / i.SellPrice, 4, MidpointRounding.AwayFromZero);
-                if (r.RecommendedCmii.HasValue) r.CmiiVariance = r.ActualCmii - r.RecommendedCmii;
+                // Variance is measured against the margin delivered by the suggested price, so a selling
+                // price at or above the suggested price never produces a negative variance.
+                if (r.SuggestedPrice.HasValue && r.SuggestedPrice.Value > 0m)
+                    r.CmiiVariance = r.ActualCmii - Math.Round((r.SuggestedPrice.Value - r.TotalTrueCost) /
+                        r.SuggestedPrice.Value, 4, MidpointRounding.AwayFromZero);
+                else if (r.RecommendedCmii.HasValue) r.CmiiVariance = r.ActualCmii - r.RecommendedCmii;
             }
 
             // Step 32: incentives

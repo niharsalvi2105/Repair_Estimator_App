@@ -1,13 +1,18 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { parseDraft, draftInputs, serializeDraft, EXPORT_DELIVERY_STATES } from '../src/data/draftContract.ts'
+import {
+  parseDraft, draftInputs, serializeDraft, isRequestInputKey, EXPORT_DELIVERY_STATES,
+  MAX_SUBMISSION_BYTES, MAX_SUBMISSION_PDF_BASE64_CHARS,
+} from '../src/data/draftContract.ts'
 import { submissionDeliveryMessage } from '../src/data/submissionDelivery.ts'
 
 const fixture = () => ({
   mode: 'save', id: 'draft-id', version: '17', number: '0000000042', title: 'Repair',
   branchId: 'branch-id', stateId: 'state-id', equipmentTypeId: 'type-id', jobTypeId: '',
   building: 'Building', customer: 'Customer', email: null, phone: null, market: 126110000,
-  fields: [{ key: 're_usetax', value: '5' }, { key: 're_freight', value: '0' }],
+  fields: [{ key: 're_usetax', value: '5' }, { key: 're_freight', value: '0' },
+    { key: 're_leadsource', value: '126110000' }, { key: 're_leadcontactname', value: 'Requestor' },
+    { key: 're_leadsourceemail', value: 'requestor@example.invalid' }],
   equipment: [{ id: '', matched: false, number: 'UNLISTED', name: null, location: null, customer: null, oem: null, age: null }],
   packages: [{ id: 'package-id', number: 'P1', nameEn: 'Package', scopeEn: 'Scope', hours: 2.5, material: 125 }],
 })
@@ -59,7 +64,17 @@ test('draft responses preserve row version, snapshots and display percentages', 
   const record = parseDraft(fixture())
   assert.equal(record.version, '17')
   assert.equal(record.packages[0].hours, 2.5)
-  assert.deepEqual(draftInputs(record), { re_usetax: '5', re_freight: '0' })
+  assert.deepEqual(draftInputs(record), { re_usetax: '5', re_freight: '0',
+    re_leadsource: '126110000', re_leadcontactname: 'Requestor',
+    re_leadsourceemail: 'requestor@example.invalid' })
+})
+
+test('lead contact uses a writable field instead of the choice label shadow', () => {
+  assert.equal(isRequestInputKey('re_leadcontactname'), true)
+  assert.equal(isRequestInputKey('re_leadsourcename'), false)
+  const record = fixture()
+  record.fields.push({ key: 're_leadsourcename', value: 'Supervisor' })
+  assert.throws(() => draftInputs(parseDraft(record)), /Unsupported saved input: re_leadsourcename/)
 })
 
 test('draft responses retain valid Account and Contact references', () => {
@@ -123,6 +138,19 @@ test('delivery states retain a locked Draft until Outlook acceptance has been fi
     { requestId, state: 'generated', workbookUrl: 'https://kone.sharepoint.com/sites/Other/file.xlsx' }]) {
     assert.throws(() => parseDraft({ ...fixture(), status: 126110000, exportDelivery: delivery }), /delivery|workbook/i)
   }
+})
+
+test('submission payload budget accommodates a bounded PDF without raising the draft limit', () => {
+  const submission = {
+    mode: 'submit',
+    submissionPdf: { filename: 'REQ-42-submitted.pdf', attachmentBase64: 'A'.repeat(MAX_SUBMISSION_PDF_BASE64_CHARS) },
+  }
+  assert.equal(JSON.parse(serializeDraft(submission, MAX_SUBMISSION_BYTES)).submissionPdf.attachmentBase64.length,
+    MAX_SUBMISSION_PDF_BASE64_CHARS)
+  assert.throws(() => serializeDraft(submission), /200000-byte/)
+  assert.throws(() => serializeDraft({
+    ...submission, submissionPdf: { ...submission.submissionPdf, attachmentBase64: 'A'.repeat(MAX_SUBMISSION_BYTES) },
+  }, MAX_SUBMISSION_BYTES), /900000-byte/)
 })
 
 test('missing versions, header values and unknown market fail explicitly', () => {

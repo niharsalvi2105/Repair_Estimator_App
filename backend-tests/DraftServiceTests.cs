@@ -215,6 +215,9 @@ static class DraftServiceTests
         fields = new List<Field> {
             new Field {key="re_proposallanguage",value="126110000"},
             new Field {key="re_timecategory",value="126110000"},
+            new Field {key="re_leadsource",value="126110000"},
+            new Field {key="re_leadcontactname",value="Repair Requestor"},
+            new Field {key="re_leadsourceemail",value="requestor@example.invalid"},
             new Field {key="re_usetax",value="5"}, new Field {key="re_freight",value="0"}
         },
         equipment = new List<EquipmentInput> {
@@ -255,6 +258,8 @@ static class DraftServiceTests
     public static void RunAll()
     {
         TestChoices();
+        TestLeadSourceValidation();
+        TestRequestorProfile();
         TestCustomerPhoneValidation();
         TestPackageEquipment();
         TestUnlistedEquipmentDetails();
@@ -280,6 +285,8 @@ static class DraftServiceTests
             System.Globalization.CultureInfo.InvariantCulture) == 0m, "Additional freight preserves submitted zero on standard estimates");
         Assert(service.Rows.Values.Single(e => e.LogicalName == "re_estimateequipment").GetAttributeValue<bool>("re_isprimary"),
             "First equipment must be primary");
+        Assert(service.FinalCalculationTouches == 1,
+            "A coherent draft save must trigger one untagged pricing recalculation");
         Assert(service.Rows.Values.Single(e => e.LogicalName == "re_estimatepackage").GetAttributeValue<int>("re_quantity") == 1,
             "Package quantity must equal equipment count");
         var originalVersion = result.version;
@@ -351,10 +358,10 @@ static class DraftServiceTests
         var readChoices = typeof(DraftPlugin).GetMethod("ReadChoices", BindingFlags.Static | BindingFlags.NonPublic);
         service.ChoiceReads.Clear();
         var choices = (DraftPlugin.Choices)readChoices.Invoke(null, new object[] { service });
-        Assert(choices.fields.Count == 11 && choices.fields.All(f => f.options.Count > 0), "All draft choice fields must load");
+        Assert(choices.fields.Count == 12 && choices.fields.All(f => f.options.Count > 0), "All draft choice fields must load");
         Assert(choices.fields.Single(f => f.key == "re_papertype").options.Single(o => o.value == 727000042).fr == "Choix re_papertype",
             "Published labels must come from global choice metadata");
-        Assert(service.ChoiceReads.Count == 8 && service.ChoiceReads.Distinct().Count() == 8,
+        Assert(service.ChoiceReads.Count == 9 && service.ChoiceReads.Distinct().Count() == 9,
             "Each global choice must be read once per request");
         service.ChoiceValues["re_papertype"] = new[] { 126110000 };
         input = Input();
@@ -367,6 +374,53 @@ static class DraftServiceTests
         service.ChoiceValues["re_papertype"] = new int[0];
         Reject(() => readChoices.Invoke(null, new object[] { service }), "unavailable");
         Console.WriteLine("Live choice metadata and validation cases passed.");
+    }
+
+    static void TestLeadSourceValidation()
+    {
+        var service = Setup();
+        var input = Input();
+        input.fields.Single(f => f.key == "re_leadsource").value = "126110001";
+        input.fields.Single(f => f.key == "re_leadcontactname").value = "Supervisor";
+        input.fields.Single(f => f.key == "re_leadsourceemail").value = "supervisor@example.invalid";
+        Run(service, input);
+        var loaded = Load(service, input);
+        Assert(loaded.fields.Single(f => f.key == "re_leadsource").value == "126110001" &&
+            loaded.fields.Single(f => f.key == "re_leadcontactname").value == "Supervisor" &&
+            loaded.fields.Single(f => f.key == "re_leadsourceemail").value == "supervisor@example.invalid",
+            "Lead source fields must persist and roundtrip");
+
+        service = Setup();
+        input = Input();
+        input.fields.Add(new Field { key = "re_leadsourcename", value = "Supervisor" });
+        Reject(() => Run(service, input), "Unsupported draft field: re_leadsourcename");
+        Assert(!service.Rows.ContainsKey(Guid.Parse(input.id)), "Choice label shadow must not be written");
+
+        foreach (var (key, value, expected) in new[] {
+            ("re_leadsource", "", "Lead source is required"),
+            ("re_leadcontactname", " ", "Lead source name is required"),
+            ("re_leadsourceemail", "not-an-email", "valid email address"),
+        })
+        {
+            service = Setup();
+            input = Input();
+            input.fields.Single(f => f.key == key).value = value;
+            Reject(() => Run(service, input), expected);
+            Assert(!service.Rows.ContainsKey(Guid.Parse(input.id)), "Invalid lead source data must fail before estimate creation");
+        }
+    }
+
+    static void TestRequestorProfile()
+    {
+        var service = Setup();
+        var user = Guid.NewGuid();
+        service.Add(new Entity("systemuser", user) {
+            ["fullname"] = "Repair Requestor", ["internalemailaddress"] = "requestor@example.invalid"
+        });
+        var method = typeof(DraftPlugin).GetMethod("ReadRequestor", BindingFlags.Static | BindingFlags.NonPublic);
+        var profile = (RequestorProfile)method.Invoke(null, new object[] { service, user });
+        Assert(profile.name == "Repair Requestor" && profile.email == "requestor@example.invalid",
+            "Requestor profile must use the authenticated Dataverse user's name and email");
     }
 
     public static void TestPackageEquipment()
@@ -1318,6 +1372,7 @@ static class DraftServiceTests
     {
         public readonly Dictionary<Guid, Entity> Rows = new Dictionary<Guid, Entity>();
         public int Deletes;
+        public int FinalCalculationTouches;
         public int RateQueries;
         public bool CatalogSchema;
         public bool PackagePricingSchema;
@@ -1327,6 +1382,7 @@ static class DraftServiceTests
         public int CatalogDetailsCapacity = 20000;
         public readonly Dictionary<string, int[]> ChoiceValues = new Dictionary<string, int[]> {
             {"re_papertype", new[] { 126110000, 126110001, 126110002, 727000042 }},
+            {"re_re_leadsourcechoice", new[] { 126110000, 126110001, 126110002 }},
             {"re_yesnounknowchoice", new[] { 126110000, 126110001, 126110002 }},
             {"re_competingbidstatus", new[] { 126110000, 126110001, 126110002, 126110003 }},
             {"re_billingplan", new[] { 126110000, 126110001, 126110002, 126110003 }},
@@ -1386,6 +1442,9 @@ static class DraftServiceTests
             return filter.FilterOperator == LogicalOperator.And ? results.All(x => x) : results.Any(x => x);
         }
         public void Update(Entity row) {
+            if (row.LogicalName == "re_repairestimate" && row.Attributes.Count == 1 &&
+                row.Contains("re_calculatedon"))
+                FinalCalculationTouches++;
             foreach (var value in row.Attributes) Rows[row.Id][value.Key] = value.Value;
             Rows[row.Id].RowVersion = (++version).ToString();
         }

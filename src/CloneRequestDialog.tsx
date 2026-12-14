@@ -28,8 +28,8 @@ export function CloneRequestDialog({ language, busy, sourceName, error, onCancel
     <h2 id="clone-dialog-title">{fr ? 'Cloner la demande' : 'Clone request'}</h2>
     <p>{sourceName}</p>
     <p className="field-help">{fr
-      ? 'Une nouvelle demande non enregistrée sera ouverte. Numéro, prix de vente, approbations et historique ne sont jamais copiés. Les données de référence sont vérifiées; les coûts sont recalculés à l’enregistrement.'
-      : 'Opens a new, unsaved request. Request number, selling price, approvals and history are never copied. Master data is checked; costs are recalculated when saved.'}</p>
+      ? 'Une nouvelle demande non enregistrée sera ouverte. Le numéro et le prix de vente ne sont jamais copiés. La réponse d’approbation est copiée; vérifiez-la avant l’enregistrement. Les données de référence et les coûts sont recalculés.'
+      : 'Opens a new, unsaved request. Request number and selling price are never copied. The approval answer is copied; verify it before saving. Master data is checked and costs are recalculated.'}</p>
     <fieldset disabled={busy} className="clone-section-options"><legend>{fr ? 'Sections à copier' : 'Sections to copy'}</legend>
       {(Object.keys(labels) as (keyof CloneSections)[]).map(key => <label key={key}>
         <input type="checkbox" checked={sections[key]} onChange={event => {

@@ -1,9 +1,19 @@
 import { jsPDF } from 'jspdf'
 import type { DraftRecord } from './draftContract'
 import type { ChoiceOption } from './draftChoices'
-import type { PricingRecord } from './pricingContract'
+import { suggestedPriceCmii, type PricingRecord } from './pricingContract.ts'
+
+export type EstimatePdfReferences = {
+  branch: string
+  region: string
+  equipmentType: string
+  jobType: string
+}
 
 const fieldLabels: Record<string, readonly [string, string]> = {
+  re_leadsource: ['Lead Source', 'Source de piste'],
+  re_leadcontactname: ['Lead Source Name', 'Nom de la source de piste'],
+  re_leadsourceemail: ['Lead Source Email', 'Courriel de la source de piste'],
   re_supervisor: ["Supervisor's Name / ID", 'Nom / ID du superviseur'],
   re_workcenterrequest: ['Work-centre request', 'Centre de travail demandé'],
   re_numberoftechs: ['Number of technicians', 'Nombre de techniciens'],
@@ -43,7 +53,8 @@ export function estimatePdfFilename(record: DraftRecord): string {
 }
 
 export function createEstimatePdf(record: DraftRecord, pricing: PricingRecord, language: 'en' | 'fr',
-  currencyCode: string, choices: Record<string, ChoiceOption[]> = {}): jsPDF {
+  currencyCode: string, choices: Record<string, ChoiceOption[]> = {},
+  references?: EstimatePdfReferences): jsPDF {
   if (record.status !== 126110000 && record.status !== 126110002)
     throw new Error('Only saved drafts and submitted estimates can be downloaded.')
 
@@ -113,13 +124,13 @@ export function createEstimatePdf(record: DraftRecord, pricing: PricingRecord, l
   row(fr ? 'Courriel' : 'Email', record.email)
   row(fr ? 'Téléphone' : 'Phone', record.phone)
   row(fr ? 'Immeuble' : 'Building', record.building)
-  row(fr ? 'ID de succursale' : 'Branch ID', record.branchId)
-  row(fr ? 'ID de région' : 'Region ID', record.stateId)
-  row(fr ? 'ID du type d’équipement' : 'Equipment type ID', record.equipmentTypeId)
-  row(fr ? 'ID du type de travail' : 'Job type ID', record.jobTypeId)
+  row(fr ? 'Succursale' : 'Branch', references?.branch ?? '—')
+  row(fr ? 'Province / État' : 'Province / state', references?.region ?? '—')
+  row(fr ? 'Type d’équipement' : 'Equipment type', references?.equipmentType ?? '—')
+  row(fr ? 'Type de travail' : 'Job type', references?.jobType ?? '—')
   row(fr ? 'Code de devise' : 'Currency code', currencyCode)
   row(fr ? 'Vendeur' : 'Salesperson', record.salesperson)
-  row(fr ? 'Marché' : 'Market', record.market)
+  row(fr ? 'Marché' : 'Market', { 126110000: 'MKO', 126110001: 'CKE', 126110002: 'CKQ' }[record.market])
   row(fr ? 'Version enregistrée' : 'Saved version', record.version)
   row(fr ? 'État de livraison' : 'Export delivery state', record.exportDelivery?.state)
 
@@ -128,7 +139,7 @@ export function createEstimatePdf(record: DraftRecord, pricing: PricingRecord, l
     const option = choices[field.key]?.find((item) => String(item.value) === field.value)
     const choiceLabel = option ? (fr ? option.fr || option.en : option.en) : undefined
     row(fieldLabels[field.key]?.[fr ? 1 : 0] ?? field.key,
-      choiceLabel ? `${choiceLabel} (${field.value})` : field.value)
+    choiceLabel ?? numericPdfValue(field.value, field.key))
   }
 
   section(fr ? 'Équipements' : 'Equipment')
@@ -149,7 +160,7 @@ export function createEstimatePdf(record: DraftRecord, pricing: PricingRecord, l
     row(fr ? 'Nom' : 'Name', fr ? item.nameFr || item.nameEn : item.nameEn)
     row(fr ? 'Portée' : 'Scope', fr ? item.scopeFr || item.scopeEn : item.scopeEn)
     row(fr ? 'Heures' : 'Hours', item.hours)
-    row(fr ? 'Matériaux' : 'Material', item.material)
+    row(fr ? 'Matériaux' : 'Material', money(item.material))
     row(fr ? 'Équipements associés' : 'Linked equipment', item.allEquipment
       ? fr ? 'Tous les équipements' : 'All equipment'
       : item.equipmentNumbers?.join(', '))
@@ -159,12 +170,12 @@ export function createEstimatePdf(record: DraftRecord, pricing: PricingRecord, l
     section(fr ? 'Main-d’œuvre personnalisée' : 'Custom labor')
     record.laborLines.forEach((item, index) => {
       section(`${fr ? 'Ligne' : 'Line'} ${index + 1}`)
-      row(fr ? 'Forfait' : 'Package', record.packages.find((p) => p.id === item.packageId)?.number || item.packageId)
+      row(fr ? 'Forfait' : 'Package', record.packages.find((p) => p.id === item.packageId)?.number)
       row(fr ? 'Équipement' : 'Equipment', item.equipmentNumber)
-      row(fr ? 'Code de rôle' : 'Role code', item.role)
-      row(fr ? 'Code de durée' : 'Time code', item.time)
+      row(fr ? 'Rôle' : 'Role', laborRole(item.role, fr))
+      row(fr ? 'Durée' : 'Time', laborTime(item.time, fr))
       row(fr ? 'Heures' : 'Hours', item.hours)
-      row(fr ? 'Taux' : 'Rate', item.rate)
+      row(fr ? 'Taux' : 'Rate', money(item.rate))
     })
   }
 
@@ -172,17 +183,19 @@ export function createEstimatePdf(record: DraftRecord, pricing: PricingRecord, l
     section(fr ? 'Matériaux personnalisés' : 'Custom material')
     record.materialLines.forEach((item, index) => {
       section(`${fr ? 'Ligne' : 'Line'} ${index + 1}`)
-      row(fr ? 'Forfait' : 'Package', record.packages.find((p) => p.id === item.packageId)?.number || item.packageId)
+      row(fr ? 'Forfait' : 'Package', record.packages.find((p) => p.id === item.packageId)?.number)
       row(fr ? 'Équipement' : 'Equipment', item.equipmentNumber)
       row(fr ? 'Description' : 'Description', item.description)
       row(fr ? 'Fournisseur' : 'Vendor', item.vendor)
       row(fr ? 'Pièce' : 'Part', item.part)
-      row(fr ? 'Type de pièce' : 'Part type', item.partType)
+      row(fr ? 'Type de pièce' : 'Part type', item.partType === 'kone'
+        ? 'KONE'
+        : item.partType === 'non-kone' ? fr ? 'Hors KONE' : 'Non-KONE' : item.partType)
       row(fr ? 'Unité de mesure' : 'Unit of measure', item.uom)
       row(fr ? 'Quantité' : 'Quantity', item.quantity)
-      row(fr ? 'Coût unitaire' : 'Unit cost', item.unitCost)
-      row(fr ? 'Prix unitaire' : 'Unit price', item.unitPrice)
-      row(fr ? 'Prix de vente' : 'Selling price', item.sellingPrice)
+      row(fr ? 'Coût unitaire' : 'Unit cost', money(item.unitCost))
+      row(fr ? 'Prix unitaire' : 'Unit price', money(item.unitPrice))
+      row(fr ? 'Prix de vente' : 'Selling price', money(item.sellingPrice))
       row(fr ? 'Majoration (%)' : 'Markup (%)', item.markupPercent)
     })
   }
@@ -195,22 +208,23 @@ export function createEstimatePdf(record: DraftRecord, pricing: PricingRecord, l
   } else {
     row(fr ? 'Version du calcul' : 'Calculation version', pricing.re_calculationversion)
     row(fr ? 'Date du calcul' : 'Calculated on', pricing.re_calculatedon)
-    row(fr ? 'Coût réel total' : 'Total true cost', pricing.re_totaltruecost)
-    row(fr ? 'Prix de vente saisi' : 'Entered selling price', pricing.re_sellprice)
-    row(fr ? 'Prix de vente suggéré' : 'Suggested selling price', pricing.re_suggestedprice)
-    row(fr ? 'Prix suggéré avec pièces KONE' : 'Suggested price with KONE material', pricing.re_suggestedpricewithkonematerial)
-    row(fr ? 'Coût estimé des forfaits' : 'Package estimated cost', pricing.re_packageestimatedcost)
-    row(fr ? 'Coût de main-d’œuvre personnalisée' : 'Custom labor cost', pricing.re_customlaborcost)
-    row(fr ? 'Coût des matériaux personnalisés' : 'Custom material cost', pricing.re_custommaterialcost)
-    row(fr ? 'Coût supplémentaire total' : 'Total additional cost', pricing.re_totaladditionalcost)
-    row(fr ? 'Taxe d’utilisation' : 'Use tax', pricing.re_usetaxamount)
-    row(fr ? 'Fret' : 'Freight', pricing.re_freightamount)
+    row(fr ? 'Coût réel total' : 'Total true cost', money(pricing.re_totaltruecost))
+    row(fr ? 'Prix de vente saisi' : 'Entered selling price', money(pricing.re_sellprice))
+    row(fr ? 'Prix de vente suggéré' : 'Suggested selling price', money(pricing.re_suggestedprice))
+    row(fr ? 'Prix suggéré avec pièces KONE' : 'Suggested price with KONE material', money(pricing.re_suggestedpricewithkonematerial))
+    row(fr ? 'Coût estimé des forfaits' : 'Package estimated cost', money(pricing.re_packageestimatedcost))
+    row(fr ? 'Coût de main-d’œuvre personnalisée' : 'Custom labor cost', money(pricing.re_customlaborcost))
+    row(fr ? 'Coût des matériaux personnalisés' : 'Custom material cost', money(pricing.re_custommaterialcost))
+    row(fr ? 'Coût supplémentaire total' : 'Total additional cost', money(pricing.re_totaladditionalcost))
+    row(fr ? 'Taxe d’utilisation' : 'Use tax', money(pricing.re_usetaxamount))
+    row(fr ? 'Fret' : 'Freight', money(pricing.re_freightamount))
     row(fr ? 'CMII cible de base' : 'Base target CMII', percent(pricing.re_basetargetcmii))
     row(fr ? 'CMII recommandé' : 'Recommended CMII', percent(pricing.re_recommendedcmii))
+    row(fr ? 'CMII du prix suggéré' : 'Suggested price CMII', percent(suggestedPriceCmii(pricing)))
     row(fr ? 'CMII réel' : 'Actual CMII', percent(pricing.re_actualcmii))
-    row(fr ? 'Écart CMII' : 'CMII variance', percent(pricing.re_cmiivariance))
-    row(fr ? 'Prime AM' : 'AM incentive', pricing.re_amincentive)
-    row(fr ? 'Prime BD' : 'BD incentive', pricing.re_bdincentive)
+    row(fr ? 'Écart CMII (vs prix suggéré)' : 'CMII variance (vs suggested price)', percent(pricing.re_cmiivariance))
+    row(fr ? 'Prime AM' : 'AM incentive', money(pricing.re_amincentive))
+    row(fr ? 'Prime BD' : 'BD incentive', money(pricing.re_bdincentive))
   }
 
   const pages = doc.getNumberOfPages()
@@ -226,4 +240,32 @@ export function createEstimatePdf(record: DraftRecord, pricing: PricingRecord, l
 
 function percent(value: number | null | undefined): string | null {
   return value == null ? null : `${(value * 100).toFixed(2)}%`
+}
+
+function money(value: number | null | undefined): string | null {
+  return value == null ? null : value.toFixed(2)
+}
+
+function numericPdfValue(value: string, key: string): string {
+  if (![
+    're_subcontractorcost', 're_statedlaborrate', 're_additionallaborhours',
+    're_additionalmaterial', 're_additionalmiscellaneous', 're_usetax', 're_freight',
+    're_sellprice', 're_konesparessalespricevk13',
+  ].includes(key)) return value
+  const number = Number(value)
+  return Number.isFinite(number) ? number.toFixed(2) : value
+}
+
+function laborRole(value: number, fr: boolean): string {
+  const labels = fr
+    ? { 126110000: 'Mécanicien', 126110001: 'Aide', 126110002: 'Régleur' }
+    : { 126110000: 'Mechanic', 126110001: 'Helper', 126110002: 'Adjuster' }
+  return labels[value as keyof typeof labels] ?? '—'
+}
+
+function laborTime(value: number, fr: boolean): string {
+  const labels = fr
+    ? { 126110000: 'Temps régulier', 126110001: 'Temps double' }
+    : { 126110000: 'Straight time', 126110001: 'Double time' }
+  return labels[value as keyof typeof labels] ?? '—'
 }

@@ -21,6 +21,7 @@ interface ExportPayload {
   labor: ExportRow[]
   materials: ExportRow[]
   costs: ExportRow[]
+  submissionPdf?: { filename: string; attachmentBase64: string }
 }
 
 interface ExportResult {

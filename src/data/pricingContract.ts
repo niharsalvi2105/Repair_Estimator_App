@@ -27,5 +27,22 @@ export function parsePricing(value: unknown, version: string): PricingRecord {
     && (!row.re_calculatedon || row.re_totaltruecost == null || row.re_suggestedprice == null
       || row.re_recommendedcmii == null))
     throw new Error('The saved pricing calculation is incomplete. Reload or contact your administrator.')
+  if (row.re_sellprice != null && row.re_sellprice > 0 && row.re_totaltruecost != null &&
+    row.re_actualcmii != null) {
+    const expected = Math.round(((row.re_sellprice - row.re_totaltruecost) / row.re_sellprice) * 10000) / 10000
+    if (Math.abs(expected - row.re_actualcmii) > 0.000001)
+      throw new Error('The saved CMII does not match the displayed selling price and total cost. Recalculate the draft before continuing.')
+  }
+  const target = suggestedPriceCmii(row) ?? row.re_recommendedcmii
+  if (row.re_actualcmii != null && target != null && row.re_cmiivariance != null &&
+    Math.abs((row.re_actualcmii - target) - row.re_cmiivariance) > 0.000001)
+    throw new Error('The saved CMII variance is inconsistent with the saved suggested price. Recalculate the draft before continuing.')
   return row as PricingRecord
+}
+
+/** CMII delivered by the suggested selling price; CMII variance is measured against this value. */
+export function suggestedPriceCmii(row: Partial<PricingRecord>): number | null {
+  if (row.re_suggestedprice == null || row.re_suggestedprice <= 0 || row.re_totaltruecost == null) return null
+  const value = (row.re_suggestedprice - row.re_totaltruecost) / row.re_suggestedprice
+  return Math.sign(value) * Math.round(Math.abs(value) * 10000) / 10000
 }

@@ -83,6 +83,76 @@ export function toSolutionClientData(generated, original) {
   }
 }
 
+export function buildLiveReviewFlowOperations(definition, generated, leadOptions) {
+  const live = definition?.actions
+  const source = generated?.actions
+  const get = live?.Get_estimate
+  const email = live?.Email_HTML
+  const check = live?.Check_rendered_email
+  const send = live?.Send_review_email
+  const alias = get?.inputs?.host?.connectionName
+  const expand = get?.inputs?.parameters?.$expand
+  const attachments = source?.Send_review_email?.inputs?.parameters?.['emailMessage/Attachments']
+  if (!alias || get?.inputs?.host?.apiId !== '/providers/Microsoft.PowerApps/apis/shared_commondataserviceforapps' ||
+      send?.inputs?.host?.apiId !== '/providers/Microsoft.PowerApps/apis/shared_office365' ||
+      typeof expand !== 'string' || email?.inputs !== "@variables('email_html')" ||
+      check?.expression !== "@contains(outputs('Email_HTML'),'{{')" ||
+      check?.actions?.Unresolved_template?.type !== 'Terminate' ||
+      !Array.isArray(send?.runAfter?.Check_rendered_email) ||
+      !send.runAfter.Check_rendered_email.includes('Succeeded') ||
+      send?.inputs?.parameters?.['emailMessage/Attachments'] ||
+      !Array.isArray(attachments) || attachments.length !== 1)
+    throw new Error('The live review flow differs from the verified baseline; inspect it before patching.')
+  if (expand.includes('re_exportrequest(') && !expand.includes('re_exportrequest($select=re_payload)'))
+    throw new Error('The live export expansion differs from the expected payload mapping.')
+
+  const pdfActions = ['List_submission_pdf', 'Check_pdf_snapshot', 'Initialize_submission_pdf',
+    'Select_submission_pdf', 'Submission_export_payload', 'Check_submission_pdf']
+  for (const name of pdfActions) {
+    if (live[name] || !source?.[name]) throw new Error(`Cannot safely add ${name} to the live review flow.`)
+  }
+  if (!Array.isArray(leadOptions) || leadOptions.length !== 3 ||
+      new Set(leadOptions.map(option => option.value)).size !== 3 ||
+      ![126110000, 126110001, 126110002].every(value => leadOptions.some(option =>
+        option.value === value && typeof option.en === 'string' && option.en.trim() &&
+        (option.fr === undefined || (typeof option.fr === 'string' && option.fr.trim())))))
+    throw new Error('Verified Lead Source choice metadata is required.')
+
+  const label = leadOptions.reduceRight((result, option) =>
+    choose(eq(val('re_leadsource'), String(option.value)), local(option.en, option.fr ?? option.en), result), unavailable)
+  const leadSection = call('concat', quote('<div style="padding:16px"><strong>'),
+    local('Lead Source', 'Source de piste'), quote(':</strong> '), htmlText(label),
+    quote('<br><strong>'), local('Lead Source Name', 'Nom de la source de piste'),
+    quote(':</strong> '), htmlText(text(val('re_leadcontactname'))),
+    quote('<br><strong>'), local('Lead Source Email', 'Courriel de la source de piste'),
+    quote(':</strong> '), htmlText(text(val('re_leadsourceemail'))),
+    quote('</div></body>'))
+  const listPdf = structuredClone(source.List_submission_pdf)
+  delete listPdf.inputs.host.connectionReferenceName
+  listPdf.inputs.host.connectionName = alias
+
+  return [
+    { op: 'merge', path: 'actions/Get_estimate/inputs/parameters', value: {
+      $expand: expand.includes('re_exportrequest($select=re_payload)')
+        ? expand : `${expand},re_exportrequest($select=re_payload)`,
+    } },
+    ...pdfActions.map(name => ({ op: 'add', path: `actions/${name}`,
+      value: name === 'List_submission_pdf' ? listPdf : structuredClone(source[name]) })),
+    { op: 'set', path: 'actions/Email_HTML/inputs',
+      value: `@${call('replace', "variables('email_html')", quote('</body>'), leadSection)}` },
+    { op: 'set', path: 'actions/Check_rendered_email/expression',
+      value: "@or(contains(outputs('Email_HTML'),'{{'),not(contains(variables('email_html'),'</body>')))" },
+    { op: 'set', path: 'actions/Check_rendered_email/actions/Unresolved_template/inputs/runError/message',
+      value: 'Email template contains unresolved placeholders or lacks its closing body. No email sent.' },
+    { op: 'merge', path: 'actions/Send_review_email/runAfter', value: {
+      Check_submission_pdf: ['Succeeded'],
+    } },
+    { op: 'merge', path: 'actions/Send_review_email/inputs/parameters', value: {
+      'emailMessage/Attachments': structuredClone(attachments),
+    } },
+  ]
+}
+
 const ReviewRecipients = [
   'erin.crowe2@kone.com',
   'brittney.sullivan@kone.com',
@@ -126,9 +196,59 @@ export function buildEstimateEmailFlow({ metadata, connectionReferences }) {
   actions.Get_estimate = connector('GetItem', {
     entityName: 're_repairestimates',
     recordId: "@triggerBody()?['re_repairestimateid']",
-    '$expand': 'transactioncurrencyid($select=isocurrencycode),re_customeraccount($select=accountnumber,name),re_Salesperson($select=fullname,internalemailaddress),re_Branch($select=re_branchname),re_BuildingProvinceState($select=re_nameen,re_namefr),re_EquipmentType($select=re_nameen,re_namefr),re_JobType($select=re_jobtypeen,re_jobtypefr)',
+    '$expand': 'transactioncurrencyid($select=isocurrencycode),re_customeraccount($select=accountnumber,name),re_Salesperson($select=fullname,internalemailaddress),re_Branch($select=re_branchname),re_BuildingProvinceState($select=re_nameen,re_namefr),re_EquipmentType($select=re_nameen,re_namefr),re_JobType($select=re_jobtypeen,re_jobtypefr),re_exportrequest($select=re_payload)',
   })
-  compose(actions, 'Is_French', `@${eq(val('re_proposallanguage'), '126110001')}`, 'Get_estimate')
+  const exportPayload = "body('Get_estimate')?['re_exportrequest']?['re_payload']"
+  actions.List_submission_pdf = connector('ListRecords', {
+    entityName: 're_estimateexports',
+    '$select': 're_payload',
+    '$filter': "re_submissionkey eq 'submissionpdf:@{triggerBody()?['re_repairestimateid']}' and re_outputmode eq 'submissionpdf'",
+    '$top': 2,
+  }, 'Get_estimate')
+  const storedPdfs = "body('List_submission_pdf')?['value']"
+  const storedCount = call('length', storedPdfs)
+  actions.Check_pdf_snapshot = {
+    type: 'If',
+    expression: `@${call('or', call('greater', storedCount, '1'),
+      call('and', call('empty', exportPayload), call('not', eq(storedCount, '1'))),
+      call('and', call('not', call('empty', exportPayload)), call('not', eq(storedCount, '0'))))}`,
+    runAfter: after('List_submission_pdf'),
+    actions: { Invalid_pdf_snapshot: { type: 'Terminate', inputs: { runStatus: 'Failed',
+      runError: { code: 'ESTIMATE_EMAIL_ATTACHMENT_MISSING',
+        message: 'A unique submitted estimate PDF is required. No email sent.' } } } },
+    else: { actions: {} },
+  }
+  actions.Initialize_submission_pdf = {
+    type: 'InitializeVariable',
+    inputs: { variables: [{ name: 'submission_pdf_payload', type: 'object', value: {} }] },
+    runAfter: after('Check_pdf_snapshot'),
+  }
+  actions.Select_submission_pdf = {
+    type: 'If',
+    expression: `@${call('empty', exportPayload)}`,
+    runAfter: after('Initialize_submission_pdf'),
+    actions: { Use_stored_submission_pdf: { type: 'SetVariable', inputs: {
+      name: 'submission_pdf_payload',
+      value: `@${call('json', field(call('first', storedPdfs), 're_payload'))}`,
+    } } },
+    else: { actions: { Use_queued_submission_pdf: { type: 'SetVariable', inputs: {
+      name: 'submission_pdf_payload', value: `@${call('json', exportPayload)}`,
+    } } } },
+  }
+  compose(actions, 'Submission_export_payload', "@variables('submission_pdf_payload')", 'Select_submission_pdf')
+  const submissionPdf = field("outputs('Submission_export_payload')", 'submissionPdf')
+  const pdfFilename = field(submissionPdf, 'filename')
+  const pdfBase64 = field(submissionPdf, 'attachmentBase64')
+  actions.Check_submission_pdf = { type: 'If',
+    expression: `@${call('or', call('empty', pdfFilename),
+      call('not', call('endsWith', call('string', pdfFilename), quote('.pdf'))),
+      call('empty', pdfBase64))}`,
+    runAfter: after('Submission_export_payload'),
+    actions: { Missing_submission_pdf: { type: 'Terminate', inputs: { runStatus: 'Failed',
+      runError: { code: 'ESTIMATE_EMAIL_ATTACHMENT_MISSING',
+        message: 'The submitted estimate PDF is missing or invalid. No email sent.' } } } },
+    else: { actions: {} } }
+  compose(actions, 'Is_French', `@${eq(val('re_proposallanguage'), '126110001')}`, 'Check_submission_pdf')
   let previous = 'Is_French'
   for (const [name, entity, order, expand] of [
     ['equipment', 're_estimateequipments', 're_sequence asc,re_estimateequipmentid asc', undefined],
@@ -183,7 +303,8 @@ export function buildEstimateEmailFlow({ metadata, connectionReferences }) {
     Supervisor: 're_supervisor', AdditionalScope: 're_additionalscope', MarginComments: 're_margincomments',
     NotesForCttTeam: 're_notesforcttteam', ProspectAccountNumber: 're_prospectaccount',
     SoldTo: 're_soldto', BillTo: 're_billto', Payer: 're_payer',
-    CalculationVersion: 're_calculationversion',
+    CalculationVersion: 're_calculationversion', LeadSourceName: 're_leadcontactname',
+    LeadSourceEmail: 're_leadsourceemail',
   }
   for (const [token, column] of Object.entries(plain)) header[token] = text(val(column))
   const choices = {
@@ -191,7 +312,7 @@ export function buildEstimateEmailFlow({ metadata, connectionReferences }) {
     WorkCentreRequest: 're_workcenterrequest', HasBeenApproved: 're_hasbeenapproved',
     NationalAccount: 're_nationalaccount', Emergency: 're_emergency', CustomerBudgeted: 're_customerbudgeted',
     PaperType: 're_papertype', ConsultantInvolved: 're_consultantinvolved', CompetingBids: 're_competingbids',
-    TimeCategory: 're_timecategory', BillingPlan: 're_billingplan',
+    TimeCategory: 're_timecategory', BillingPlan: 're_billingplan', LeadSource: 're_leadsource',
   }
   for (const [token, column] of Object.entries(choices)) header[token] = headerChoice(column)
   for (const [token, navigation, english, french] of [
@@ -418,6 +539,11 @@ export function buildEstimateEmailFlow({ metadata, connectionReferences }) {
     'emailMessage/Subject': `@${call('concat', local('Repair estimate review - ', 'Revision du devis - '),
       call('replace', call('replace', val('re_name'), "decodeUriComponent('%0D')", "''"), "decodeUriComponent('%0A')", "''"))}`,
     'emailMessage/Body': "@outputs('Email_HTML')",
+    'emailMessage/Attachments': [{
+      Name: `@${pdfFilename}`,
+      ContentBytes: `@${call('base64ToBinary', pdfBase64)}`,
+      ContentType: 'application/pdf',
+    }],
     'emailMessage/Importance': 'Normal',
   }, 'Check_rendered_email', 'shared_office365')
   actions.Send_review_email.inputs.retryPolicy = { type: 'none' }

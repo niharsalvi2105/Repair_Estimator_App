@@ -13,6 +13,9 @@ const CUSTOM_FIELDS = ['re_timecategory', 're_additionallaborhours', 're_additio
   're_additionalmiscellaneous', 're_usetax', 're_freight', 're_additionalscope']
 const NOTE_FIELDS = ['re_billingplan', 're_notesforcttteam']
 const allowedOpportunityFields = new Set<string>(OPPORTUNITY_FIELDS)
+export const CLONE_RESET_FIELDS = new Set([
+  're_sellprice', 're_statedlaborrate', 're_konesparessalespricevk13',
+])
 
 export function opportunityValues(source: OpportunityValues): OpportunityValues {
   return {
@@ -22,7 +25,8 @@ export function opportunityValues(source: OpportunityValues): OpportunityValues 
     accountNumber: source.accountNumber ?? '', accountName: source.accountName ?? '',
     contactId: source.contactId ?? '', market: source.market,
     ...(source.contactMaster ? { contactMaster: { ...source.contactMaster } } : {}),
-    fields: source.fields.filter(field => allowedOpportunityFields.has(field.key)).map(field => ({ ...field })),
+    fields: source.fields.filter(field => allowedOpportunityFields.has(field.key) &&
+      !CLONE_RESET_FIELDS.has(field.key)).map(field => ({ ...field })),
   }
 }
 
@@ -71,7 +75,8 @@ export function cloneRequest(source: DraftRecord | OpportunityValues, sections: 
   if (sections.custom && !sections.packages) throw new Error('Custom costs require package selection.')
   const full = 'equipment' in source ? source : undefined
   const fields = source.fields.filter(field => isRequestInputKey(field.key) &&
-    ((sections.opportunity && allowedOpportunityFields.has(field.key)) ||
+    !CLONE_RESET_FIELDS.has(field.key) &&
+    ((sections.opportunity && (allowedOpportunityFields.has(field.key) || field.key === 're_hasbeenapproved')) ||
       (sections.custom && CUSTOM_FIELDS.includes(field.key)) || (sections.notes && NOTE_FIELDS.includes(field.key))))
     .map(field => ({ ...field }))
   const opportunity = sections.opportunity ? opportunityValues(source) : {

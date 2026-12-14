@@ -479,7 +479,49 @@ namespace RepairEstimator.Tests
                     result.RecommendedCmii.Value)), 2, MidpointRounding.AwayFromZero);
             Assert.Equal(expectedSelling, result.SuggestedPrice);
             Assert.Equal(.4209m, result.ActualCmii);
-            Assert.Equal(.0209m, result.CmiiVariance);
+            Assert.Equal(.4209m - Math.Round((result.SuggestedPrice.Value - result.TotalTrueCost) /
+                result.SuggestedPrice.Value, 4, MidpointRounding.AwayFromZero), result.CmiiVariance);
+        }
+
+        [Fact]
+        public void Variance_is_measured_against_suggested_price_margin_when_material_is_priced_near_cost()
+        {
+            var input = Baseline();
+            input.IsCustomPath = true;
+            input.FixedTargetCmii = .6321m;
+            input.MaterialLines.Add(new MaterialLineInput {
+                IsKone = false, Quantity = 1, UnitCost = 150000m, UnitSellingPrice = 150010m,
+                HasSellingPriceOverride = true, TaxApplicable = false, FreightApplicable = false
+            });
+            input.SellPrice = 1m;
+            var suggested = PricingEngine.Calculate(input).SuggestedPrice.Value;
+
+            input.SellPrice = Math.Round(suggested * 1.1m, 2);
+            var above = PricingEngine.Calculate(input);
+            Assert.True(above.ActualCmii < above.RecommendedCmii);
+            Assert.True(above.CmiiVariance > 0m);
+            Assert.DoesNotContain(PricingEngine.Validate(input, above), e => e.StartsWith("RE-101"));
+
+            input.SellPrice = Math.Round(suggested * .9m, 2);
+            var below = PricingEngine.Calculate(input);
+            Assert.True(below.CmiiVariance < 0m);
+            Assert.Contains(PricingEngine.Validate(input, below), e => e.StartsWith("RE-101"));
+        }
+
+        [Fact]
+        public void Selling_price_above_suggested_price_produces_positive_variance()
+        {
+            var input = Baseline();
+            input.FixedTargetCmii = .6321m;
+            input.SellPrice = 420000m;
+            var result = PricingEngine.Calculate(input);
+            Assert.True(result.SuggestedPrice < input.SellPrice);
+            Assert.True(result.ActualCmii > result.RecommendedCmii);
+            Assert.True(result.CmiiVariance > 0m);
+            Assert.Equal(Math.Round((input.SellPrice - result.TotalTrueCost) / input.SellPrice, 4,
+                MidpointRounding.AwayFromZero), result.ActualCmii);
+            Assert.Equal(result.ActualCmii - Math.Round((result.SuggestedPrice.Value - result.TotalTrueCost) /
+                result.SuggestedPrice.Value, 4, MidpointRounding.AwayFromZero), result.CmiiVariance);
         }
 
         [Fact]

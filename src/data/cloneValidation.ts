@@ -2,6 +2,7 @@ import type { Branch, DraftReferences, Equipment, ReferenceOption, RepairPackage
 import type { DraftChoices } from './draftChoices'
 import type { DraftRecord } from './draftContract'
 import { EQUIPMENT_LOOKUP_BATCH_SIZE } from './equipmentPaste.ts'
+import { CLONE_RESET_FIELDS } from './requestClone.ts'
 
 export async function revalidateClone(record: DraftRecord, transport: {
   branches: () => Promise<Branch[]>
@@ -28,7 +29,7 @@ export async function revalidateClone(record: DraftRecord, transport: {
   if (record.jobTypeId && !references.jobTypes.some(row => row.id === record.jobTypeId))
     throw new Error('The source job type is no longer available.')
   const choiceFields = record.fields.filter(field => field.value &&
-    !['re_supervisor', 're_numberoftechs', 're_notesforcttteam', 're_additionalscope', 're_additionallaborhours',
+    !['re_supervisor', 're_leadcontactname', 're_leadsourceemail', 're_numberoftechs', 're_notesforcttteam', 're_additionalscope', 're_additionallaborhours',
       're_additionalmaterial', 're_additionalmiscellaneous', 're_usetax', 're_freight'].includes(field.key))
   if (choiceFields.length) {
     const choices = await transport.choices(choiceFields.map(field => field.key))
@@ -68,5 +69,10 @@ export async function revalidateClone(record: DraftRecord, transport: {
   const customIds = new Set(packages.filter(row => row.isCustom).map(row => row.id))
   if ([...(record.laborLines ?? []), ...(record.materialLines ?? [])].some(row => !customIds.has(row.packageId ?? '')))
     throw new Error('Custom costs no longer match current CSTM packages. Clone without custom costs and re-enter them.')
-  return { ...record, equipment, packages }
+  return {
+    ...record,
+    fields: record.fields.filter(field => !CLONE_RESET_FIELDS.has(field.key)),
+    equipment,
+    packages,
+  }
 }

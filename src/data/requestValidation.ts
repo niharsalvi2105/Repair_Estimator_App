@@ -9,6 +9,43 @@ export const requiredRequestDetailKeys = [
   're_consultantinvolved', 're_competingbids', 're_proposallanguage',
 ] as const satisfies readonly (keyof RequestInputs)[]
 
+export const leadSourceValues = {
+  salesLeadRep: '126110000',
+  supervisor: '126110001',
+  technician: '126110002',
+} as const
+
+export const leadSourceFieldKeys = [
+  're_leadsource', 're_leadcontactname', 're_leadsourceemail',
+] as const satisfies readonly (keyof RequestInputs)[]
+
+export function leadSourceDefaults(source: string, requestor: { name: string; email: string }) {
+  return source === leadSourceValues.salesLeadRep
+    ? { re_leadcontactname: requestor.name, re_leadsourceemail: requestor.email }
+    : { re_leadcontactname: '', re_leadsourceemail: '' }
+}
+
+export function leadSourceValidationErrors(inputs: RequestInputs, language: 'en' | 'fr'):
+  Partial<Record<(typeof leadSourceFieldKeys)[number], string>> {
+  const errors: Partial<Record<(typeof leadSourceFieldKeys)[number], string>> = {}
+  const source = inputs.re_leadsource
+  if (!source) {
+    errors.re_leadsource = language === 'fr' ? 'Sélectionnez une source de piste.' : 'Select a lead source.'
+    return errors
+  }
+  if (source !== leadSourceValues.salesLeadRep && source !== leadSourceValues.supervisor &&
+    source !== leadSourceValues.technician)
+    errors.re_leadsource = language === 'fr' ? 'Sélectionnez une source de piste valide.' : 'Select a valid lead source.'
+  if (!inputs.re_leadcontactname?.trim())
+    errors.re_leadcontactname = language === 'fr' ? 'Saisissez le nom de la source de piste.' : 'Enter the lead source name.'
+  const email = inputs.re_leadsourceemail?.trim()
+  if (!email)
+    errors.re_leadsourceemail = language === 'fr' ? 'Saisissez le courriel de la source de piste.' : 'Enter the lead source email.'
+  else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
+    errors.re_leadsourceemail = language === 'fr' ? 'Saisissez une adresse courriel valide.' : 'Enter a valid email address.'
+  return errors
+}
+
 export function validRequestDetail(key: (typeof requiredRequestDetailKeys)[number], inputs: RequestInputs): boolean {
   const value = inputs[key]?.trim()
   if (!value) return false
@@ -95,6 +132,9 @@ export function submissionErrorMessage(detail: string, language: 'en' | 'fr'): s
     ['RE-101|MARGIN_COMMENT_REQUIRED', 'Add a margin justification in Pricing & margin before submitting.', 'Ajoutez une justification de marge dans Prix et marge avant de soumettre.'],
     ['RE-102|PRICING_NOT_AVAILABLE', 'Pricing is unavailable. Correct the inputs or configuration before submitting.', 'Le calcul des prix est indisponible. Corrigez les entrées ou la configuration avant de soumettre.'],
     ['RE-103|BILLING_PLAN_REQUIRED', 'Select a billing plan in Pricing & margin before submitting.', 'Sélectionnez un plan de facturation dans Prix et marge avant de soumettre.'],
+    ['RE-151|SUBMISSION_PDF_REQUIRED', 'The submission PDF is missing. Reload the request and retry; if the issue persists, contact an administrator.', 'Le PDF de soumission est manquant. Rechargez la demande et réessayez; si le problème persiste, contactez un administrateur.'],
+    ['RE-151|SUBMISSION_PDF_INVALID', 'The submission PDF is invalid. Regenerate it from the saved request and retry.', 'Le PDF de soumission est invalide. Régénérez-le à partir de la demande enregistrée et réessayez.'],
+    ['RE-151|SUBMISSION_PDF_QUEUE_REQUIRED', 'PDF email delivery is not enabled for this environment. No submission was sent; contact an administrator.', 'La livraison du courriel avec PDF n’est pas activée dans cet environnement. Aucune soumission n’a été envoyée; contactez un administrateur.'],
     ['RE-117|BAND_MATRIX_AMBIGUOUS', 'Pricing is blocked by duplicate band-matrix rules. Ask an administrator to resolve the configuration.', 'Le calcul est bloqué par des règles de matrice en double. Demandez à un administrateur de corriger la configuration.'],
     ['RE-117|REDUNDANCY_BAND_AMBIGUOUS', 'Pricing is blocked by overlapping redundancy bands. Ask an administrator to resolve the configuration.', 'Le calcul est bloqué par des plages de redondance qui se chevauchent. Demandez à un administrateur de corriger la configuration.'],
     ['RE-117|INCENTIVE_RATE_AMBIGUOUS', 'Pricing is blocked by duplicate incentive thresholds. Ask an administrator to resolve the configuration.', 'Le calcul est bloqué par des seuils de prime en double. Demandez à un administrateur de corriger la configuration.'],

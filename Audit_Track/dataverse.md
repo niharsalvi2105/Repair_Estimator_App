@@ -2,6 +2,41 @@
 
 ## 1. Purpose, evidence and reading guide
 
+### CMII variance vs suggested price (local source; not deployed)
+
+`re_cmiivariance` now stores Actual CMII minus the CMII delivered by
+`re_suggestedprice` ((Suggested - TrueCost) / Suggested, 4 dp), falling back to
+`re_recommendedcmii` when no suggested price exists. No columns, permissions or
+registrations change; `re_recommendedcmii` keeps its meaning. A negative value
+(and the `re_margincomments` requirement) now means Sell < Suggested. Requires
+redeploying `RepairEstimator.Plugins`; existing rows update on next save.
+
+### Coherent save-to-calculation lifecycle (local source; not deployed)
+
+After Drafts Save completes every tagged header/child/path write, it writes an
+untagged `re_calculatedon` marker to run the existing EstimateCalculationPlugin.
+This prevents mixed-version reads where the new `re_sellprice` is shown with
+old `re_actualcmii` or `re_cmiivariance`. Existing fields, meanings, payloads
+and permissions are unchanged; the lifecycle becomes calculate-on-every
+successful Draft Save rather than potentially retaining prior outputs. The
+Drafts plugin assembly must be redeployed for this behavior.
+
+### Two-decimal display with precise persistence
+
+Code App display formatting now limits user-visible amounts to two decimals
+across editable and read-only draft, submitted, existing-request and clone
+surfaces in all markets. Existing Dataverse mappings and precise values remain
+unchanged, including decimal material fields that support up to ten decimal
+places. No table, column, API, permission or persistence mapping was modified.
+
+### Clone approval copy (frontend mapping; backend unchanged)
+
+Cloning is a client-side `re_DraftEstimate` Load/clone workflow followed by a
+new unsaved draft. `re_hasbeenapproved` is copied from Draft and Submitted
+sources in MKO, CKE and CKQ; the existing source row is not updated. The normal
+Save mapping persists the copied value only when the new clone is saved. No
+Dataverse schema, Custom API, permission or plugin change is required.
+
 ### Required Repair request details (local frontend source; not deployed)
 
 The app now requires `re_supervisor`, `re_workcenterrequest`,
@@ -47,7 +82,9 @@ choice reads, then invokes the existing `re_EstimateExport` Custom API with
 operation `share`. The plugin validates a PDF attachment and recipients,
 then creates a non-locking `re_estimateexport` queue row with `re_outputmode =
 share`, a unique submission key and the encrypted-in-transit serialized
-payload. It creates no approval and does not link/lock the estimate. A
+payload. The frontend now stores the user message as escaped HTML in that
+payload so Outlook preserves entered paragraphs, line breaks and bullet lists;
+the Custom API field and schema are unchanged. It creates no approval and does not link/lock the estimate. A
 Dataverse-triggered queue flow uses its solution service connection to send
 through Office 365 Outlook. Ordinary app callers do not need permission to
 the Logic Flows connection. The queue record is retained for operational
@@ -304,6 +341,26 @@ The historical full-source staging groups 41,996 CKE rows (474 previously verifi
 A non-atomic read-only scan of 366,718 tenant Equipment rows classified all 112,085 historical MKO conflict keys against their checkpoint Branch and verified Account identities: 78,658 had a different or absent Account lookup with Branch matching, and 33,427 had both Account and Branch differing. No conflict key was absent. This is a relationship-level classification only: it does not identify which value is authoritative or compare every mapped field, so all conflicts remain unresolved and no record was overwritten. The same scan counted 26,503 Equipment rows with saved source sales organization CKE and zero with CKQ; this includes active and inactive rows, and is not source-row matching or verified import completion. Rows with other or missing organization values are not attributed to either market.
 
 ### Compact review-email tables (Dev flow updated, ON)
+
+**Submitted-flow accidental overwrite corrected (2026-12-10):** Making Share
+work had replaced the solution `Send an Email Estimate` flow definition with
+the two-action `re_estimateexport` share definition. The separate
+`Repair Estimate - Share Email Queue` flow already existed, so this overwrite
+was unnecessary and removed the Submitted trigger and complete HTML email
+actions from the original flow. The original flow was restored from the
+pre-change backup `2026-12-01T18-53-55-699Z.pin.json.gz` into
+`dcae3756-54d7-f111-a05d-00224809bc74`. Readback confirmed:
+
+- original `When_estimate_submitted` trigger on `re_repairestimate`, Modified,
+  filter `re_estimatestatus eq 126110002`;
+- `Send_review_email` and the full saved-header/child rendering action graph;
+- existing solution connection references and Started state;
+- `Repair Estimate - Share Email Queue` remains Started with its own
+  `re_estimateexport` Created trigger and PDF attachment actions.
+
+No new submitted request was created and no post-restore email was sent. The
+recent successful runs predating the restore belong to the temporary share
+definition, not proof of the restored Submitted flow.
 
 The renderer now inserts the same saved equipment, package, labor and material values into shared table rows, including a localized four-column empty row when a list is empty. No Dataverse tables, columns, reads, writes, permissions, calculations, trigger or recipients changed. Synthetic generated-flow tests cover populated and empty sections in both languages.
 
@@ -1263,8 +1320,9 @@ Gated export:
 | Clone existing request | `clonesource`, current reference validation | New workspace; later Save creates new estimate | No original header/child mutation; no automatic master writes. |
 | List/apply Opportunity preset | User-owned preset + current references | Applying only changes workspace | Does not create an estimate until Save. |
 | Save/delete Opportunity preset | `presetsave` / `presetdelete` | Only own `re_opportunitypreset` row | Server exact-user ownership even for admins. |
-| Submit with export disabled | Saved estimate/pricing | Submitted status and submitted timestamp | Full server validation; no workbook/email sent by legacy path. |
-| Submit with export enabled | Config, header, children, pricing | Export outbox + header link/lock; later finalize submits | Currently disabled in Dev configuration. |
+| Submit without PDF | Saved estimate/pricing | Direct Submit only when export configuration is absent/disabled | An enabled export configuration rejects missing PDFs with `RE-151|SUBMISSION_PDF_REQUIRED`. |
+| Submit with PDF delivery disabled | Saved estimate/pricing + PDF | No submission; request fails with `RE-151|SUBMISSION_PDF_QUEUE_REQUIRED` | Current app requires the PDF queue. |
+| Submit with PDF delivery enabled | Config, header, children, pricing + saved-record PDF | Export outbox + header link/lock; review email attaches PDF; later finalize submits | Dev configuration was previously read as disabled and was not changed. |
 | Master-data search/view/paging | Approved master tables + live metadata | None | Not every Dataverse table has an admin page. |
 | Master-data Create / Save / activate / deactivate | Form metadata / original row | Direct SDK Create/Update; statecode/statuscode for activation | Requires actual Dataverse privileges; no hard-delete surface in this repository path. |
 | Removed contract-equipment card | No current UI calls | None | Backend `contractcapabilities`, `contractsearch`, `contractresolve` retained and read-only. |
@@ -1554,6 +1612,8 @@ Dev table existence is verified; enabled rows, precision/keys, source approval a
 Required snapshot fields: name, estimate, submission key, revision, payload/hash, mode/state. Outbox and header use optimistic concurrency. Proposed relationships restrict deletion and avoid cascading assign/share/reparent. Verify keys/relationships are active, not just columns present.
 
 Custom API `re_EstimateExport`: global action; String `InputJson` and `ResultJson`; plugin `ExportRequestPlugin`. Operations:
+
+The local Submit contract additionally accepts an optional `submissionPdf` object (`filename`, `attachmentBase64`). The app generates it from the saved request/pricing, not unsaved UI state. Drafts validates a `.pdf` filename (maximum 200 characters), a PDF signature, a base64 string of at most 600,000 characters, and the 900,000-byte request budget. When present, the Drafts plugin requires enabled export configuration and passes the attachment into `re_estimateexport.re_payload`; the export snapshot remains capped at 900,000 bytes. This uses the existing `re_payload` memo and adds no Dataverse columns. The flow definition reads the linked outbox payload, fails closed if the attachment is absent, and maps it to an `application/pdf` attachment on the review email. Workbook delivery is not changed. Focused Node tests passed 44/44, frontend build and lint passed, the backend pricing/plugin suite passed 179/179, and the Drafts console harness passed. The new JSON contract and flow mapping are local source only, not deployed or tenant-verified.
 
 | Operation | State change / persistence |
 |---|---|
@@ -2055,3 +2115,194 @@ and Equipment lookup were not verified for non-admin roles. Source changes are
 not deployed/published, no plugin assembly was updated, and live picker/save
 acceptance remains pending after the dataflow completes. No new UI-only or
 persisted fields were introduced.
+
+### Required Lead Source fields (Dev user-reported setup)
+
+On 2026-12-14 the user reported updating both plugin assemblies. Read-only
+checks confirmed both deployed contents match the current local Release DLLs
+and their Custom API type associations remain intact. No ExportLockPlugin
+steps are registered, the review email has no PDF attachment, and the Share
+trigger is not isolated. The resulting partially deployed PDF Submit path is
+unsafe to use: a request could be marked Submitted without its PDF email,
+and a submission export could trigger the incompatible Share flow. Keep
+Submit unused and the workbook queue disabled until coordinated completion.
+The user reported that no requests were submitted after the assembly update;
+no business rows were read or changed in this verification.
+
+With explicit approval, both live flows were then updated surgically. The Share
+flow now triggers only for `re_estimateexport` creates with
+`re_outputmode eq 'share'`. The review email lists the single
+`submissionpdf:<estimate-id>` export row, attaches its PDF, and appends Lead
+Source, `re_leadcontactname` and `re_leadsourceemail`. It stops without
+sending if the PDF row is missing, duplicated or invalid. Recipients, Cc,
+trigger and connections were unchanged; both flows remain Started. Lock
+steps remain unregistered. The first live email attached base64 text rather
+than PDF bytes; the attachment now uses `base64ToBinary`, and a resubmitted run
+for that request succeeded. Recipient confirmation that the PDF opens remains.
+
+The user reported creating columns and linking the Lead Source choice.
+The Maker portal displayed `re_leadsourcechoice` with the three expected numeric
+values. The user subsequently supplied metadata for the replacement name
+column as described below; other column details, linkage, publication and
+permissions were not independently verified. The user reported updating the existing Drafts assembly
+in Dev and successfully saving/calculating a draft. The saved field values were
+not independently read back. PDF submission and email delivery remain separate
+deployment and acceptance work.
+
+The request header adds three columns to `re_repairestimate`: `re_leadsource`
+(global Choice `re_re_leadsourcechoice`; 126110000 Sales Lead/Rep, 126110001
+Supervisor, 126110002 Technician), `re_leadcontactname` (String, max 100), and
+`re_leadsourceemail` (String, max 254). The columns remain optional in Dataverse
+metadata for legacy rows; the app and Drafts Save/Submit validation require all
+three for new requests and validate the email format. The proposed schema is
+tracked in `backend/repair-request-lead-source-schema.json`. A user-provided Dev metadata response showed
+`re_leadsourcename` / `re_leadsourceName` is Virtual, readable but not
+updatable, and is the choice label shadow, not a writable name column. The
+replacement `re_leadcontactname` was created by the user; their subsequent Dev
+metadata response identifies it as String, valid for create and update.
+The pre-save screenshot showed Optional, maximum 100 and column security off;
+those settings and publication were not independently read back. Do not create
+or write the virtual shadow. On 2026-12-13 the user reported updating the
+existing Drafts assembly with the revised signed DLL, and the approved full
+app build was pushed successfully by the CLI to the existing Dev solution.
+The assembly, loaded app bundle and live Save/reload behavior have not been
+independently verified. The revised email flow remains undeployed. No existing
+business records were inspected or migrated. The local
+Drafts harness and 84 plugin integration tests passed; the frontend build,
+focused lint and 61 focused Node tests also passed. Mocked tests do not verify
+tenant metadata, permissions, persistence or delivery.
+
+After the Dev app push, the user reported a Submit response of
+`RE-151|SUBMISSION_PDF_QUEUE_REQUIRED`; the app reported no submission was
+sent. This is runtime evidence of the fail-closed gate, not verification of
+Lead Source persistence, export readiness or email delivery.
+
+Read-only flow inspection on 2026-12-13 found the existing review flow Started,
+triggered only after `re_estimatestatus` becomes Submitted, and its Outlook
+action has no PDF attachment. The Started share flow triggers on every
+`re_estimateexport` Create and parses a share-specific payload; a submission
+export snapshot has a different shape. The local export API does not mark the
+estimate Submitted until an accepted delivery is finalized, and its current
+`sending` transition requires a generated workbook URL. Therefore switching on
+the queue alone would not complete this workflow and may cause share-flow
+failures. A submission queue consumer, compatible routing, lifecycle and
+registration/permission verification remain unresolved. No flow, queue
+configuration, record, or permissions were modified by this inspection.
+
+The user later supplied Plugin Registration Tool screenshots showing
+`ExportRequestPlugin` associated with the `re_EstimateExport` Custom API.
+`ExportLockPlugin` is present but no child steps are visible in that view.
+The screenshots do not prove the complete registration matrix or actual
+permissions; do not activate the export queue on their basis.
+Read-only PAC FetchXML subsequently found the ExportLockPlugin type in Dev but
+no `sdkmessageprocessingstep` rows referencing that type as event handler.
+The required lock registrations remain a deployment blocker; no tenant
+registration was changed. The live review flow's Dataverse connection is
+reported connected under a service identity, but its effective table and
+column privileges remain unverified.
+On the subsequent investigation, a read-only preview of a Share trigger
+filter for `re_outputmode eq 'share'` reported only a trigger change and no
+connection-reference changes. It was not applied or runtime-tested. A direct
+browser metadata request for the export alternate key returned HTTP 401.
+The user subsequently supplied a Dev screenshot showing the
+`re_estimateexport_submissionkey` key is Active and lists one column,
+displayed as `submissionkey`. The screenshot does not show that column's
+logical name. A subsequent read-only PAC model generation confirmed that
+the table has a String column with logical name `re_submissionkey`; the
+screenshot and metadata together are consistent, although key membership was
+not independently queried by logical name. No key was created or changed.
+An attachment-only surgical preview against the live review flow added six
+actions and modified two, with no reported connection-reference changes.
+It was not applied or validated against the tenant; Lead Source email
+rendering and the other deployment prerequisites remain outstanding.
+Local source now also prepares guarded surgical operations to add bilingual,
+HTML-escaped Lead Source details and the PDF to the existing review email,
+without replacing its recipients, Cc, or connector aliases. It rejects a
+changed baseline or missing choice metadata. Sixteen local email-flow tests
+passed; these use simulated flow execution, not the Dev flow. The operations
+have not been applied or validated in the tenant.
+An attempt to run a read-only, empty-result export-table query using the
+review flow's Dataverse connection returned a token-exchange 403 for missing
+connection ACL. This does not establish the flow identity's table privileges;
+an authorized connection user or administrator must verify them.
+Subsequent read-only PAC queries in Dev found that the reported Dataverse
+connection account has direct `Repair Estimator - Admin` and `System
+Customizer` roles. Both role definitions grant organization-level Read
+(`privilegedepthmask` 8) on `re_estimateexport` and `re_repairestimate`.
+This verifies role metadata, not effective column-security access or an
+actual flow run; the separate connection ACL denial remains unresolved.
+The user reported that column security is disabled for the export payload.
+This is user-reported configuration, not an effective-access test.
+The user subsequently reported that a temporary manually triggered List rows
+test on `re_estimateexport`, using the review flow's same Dataverse connection,
+succeeded with zero rows. This is user-reported runtime evidence of the
+filtered table read; it does not demonstrate access to an existing row or to
+`re_payload`, and does not resolve the agent user's separate connection ACL.
+Read-only Dev Web API metadata subsequently confirmed that the attached global
+choice is `re_re_leadsourcechoice`, with values 126110000, 126110001 and
+126110002. Only English labels were returned; the French labels in the local
+schema are proposed, not verified or deployed. Local app and Drafts mappings
+were corrected from `re_leadsourcechoice`; the correction is not deployed.
+The local surgical email builder uses the English option label when French
+metadata is absent, matching the app and PDF fallback; French field captions
+remain localized. This fallback has not been applied to the live flow.
+The same read-only metadata request confirmed the active
+`re_estimateexport_submissionkey` key contains `re_submissionkey`.
+An in-memory, read-only preview against the current review-flow definition
+applied the complete local patch to a copy: six new PDF actions and changes to
+four existing actions. It preserved the trigger, existing email parameters and
+26 other actions, and its top-level dependency graph was acyclic. This was not
+a Power Automate API validation, save or runtime test. The live Share trigger
+was separately read and still subscribes to all export-row creates.
+
+Read-only inspection of active synchronous PreOperation Create/Update/Delete
+registrations found ten existing steps on the affected tables: Create and
+Update for the estimate, equipment, package, labor-line and material-line
+tables. Each is execution rank 1. No ExportLockPlugin steps were returned.
+The proposed instruction to run locks before existing plugins therefore
+requires an explicitly reviewed ordering plan; do not assume rank 1 establishes
+an order between steps or change existing ranks in isolation.
+
+PDF-only submission is now prepared locally without enabling workbook export:
+the existing `re_estimateexport` stores the submission PDF and hash as a
+user-owned row with `re_outputmode=submissionpdf`, key
+`submissionpdf:<estimate-id>` and state `stored`. No new table or column is
+proposed. Drafts stores it via the nested export API and marks the estimate
+Submitted in one transaction; the local review flow fetches exactly one such
+row and adds the PDF to the details email. Existing linked workbook snapshots
+remain supported. The live Share flow must be filtered to mode `share`, and the
+live review flow must be edited without overwriting its routing/connection
+drift. Step registrations, existing-row and payload access, retention,
+transaction rollback and delivery remain unverified. Only local mocked tests
+and build have run; this revised design is not deployed.
+
+The user approved requiring a PDF for every Draft Submit API caller. Local
+source rejects a missing PDF before any writes with
+`RE-151|SUBMISSION_PDF_REQUIRED`, independent of queue configuration; direct
+integrations must be updated before deployment. No table or column changes
+were added for this rule. The 87-case local integration suite passed using
+fakes; actual rollback, caller compatibility and deployment remain unverified.
+
+For Sales Lead/Rep, the Drafts `requestor` operation reads the authenticated
+caller’s `systemuser.fullname` and `internalemailaddress`; the app autofills the
+name/email and makes both fields read-only. Supervisor and Technician values
+are manually entered. The three values persist through the existing Draft
+field payload and load mapping, appear in generated PDFs, and are mapped to
+submission-email tokens by the generated flow source and both language
+templates. Opportunity presets and clones intentionally omit these
+request-specific fields so they cannot silently reuse another requestor’s
+identity. Frontend choice metadata maps `re_leadsource` to
+`re_re_leadsourcechoice`; the name/email controls are hidden until a choice is
+selected, with helper text clarifying that display rule.
+
+Local evidence: frontend build/type-check and changed-file ESLint passed;
+focused frontend validation, clone, draft-contract, PDF and email tests passed;
+the complete local Drafts harness passed, including new required-choice/name/
+email checks and requestor profile lookup. The follow-up global choice mapping
+test also passed. This is source/test evidence only:
+the original local test results do not prove tenant behavior. Subsequently, the
+user reported the Dev schema setup, Drafts assembly update and successful draft
+Save as described above; frontend/email flow deployment was not performed in
+this continuation. Dataverse CLI sign-in required admin consent, so the current
+user's `systemuser` profile read and publisher metadata remain independently
+unverified. Confirm profile access for the app's user role.

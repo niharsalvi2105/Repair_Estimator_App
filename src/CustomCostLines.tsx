@@ -11,6 +11,7 @@ import { CustomCostExcelUpload } from './CustomCostExcelUpload'
 import { MAX_DRAFT_CHILD_OPERATIONS } from './data/draftContract'
 import { FieldError } from './FieldError'
 import { roundDecimal } from './data/decimalRounding'
+import { decimalInputDisplay } from './data/numberDisplay'
 
 type Props = {
   language: 'en' | 'fr'
@@ -41,6 +42,7 @@ export function CustomCostLines({ language, labor, materials, setLabor, setMater
   const [capabilityState, setCapabilityState] = useState<{ market: Market; result?: CatalogResult; error?: string }>()
   const [catalogAttempt, setCatalogAttempt] = useState(0)
   const [editedMaterialAmounts, setEditedMaterialAmounts] = useState<ReadonlySet<string>>(() => new Set())
+  const [focusedAmount, setFocusedAmount] = useState<{ id: string; text: string }>()
   const hasCatalogLines = materials.some(line => line.pricingSource !== 'package' && line.partType != null)
   useEffect(() => {
     if (!enabled || !hasCatalogLines) return
@@ -59,7 +61,7 @@ export function CustomCostLines({ language, labor, materials, setLabor, setMater
   const importRevision = useMemo(() => ({ labor, materials, requestInputs }), [labor, materials, requestInputs])
   const activeEquipment = packages.find(p => p.id === activePackageId)?.equipmentNumbers ?? []
   const money = (amount: number | undefined) => amount == null ? (fr ? 'Indisponible' : 'Unavailable') :
-    `${amount.toLocaleString(fr ? 'fr-CA' : 'en-US', { minimumFractionDigits: 2, maximumFractionDigits: 10 })}${currency ? ` ${currency}` : ''}`
+    `${amount.toLocaleString(fr ? 'fr-CA' : 'en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}${currency ? ` ${currency}` : ''}`
   function equipmentField(line: DraftLabor | DraftMaterial, update: (number: string) => void) {
     const numbers = packages.find(p => p.id === line.packageId)?.equipmentNumbers ?? []
     return <select className="text-input" aria-label={fr ? 'Numéro d’équipement' : 'Equipment Number'}
@@ -253,15 +255,25 @@ export function CustomCostLines({ language, labor, materials, setLabor, setMater
               <td>{packagePriced ? <span>{fr ? 'Inclus au forfait' : 'Included in package'}</span> :
                 <input className="text-input" type="number" aria-label={fr ? 'Coût unitaire' : 'Unit cost'} required
                   min={preciseCost ? 0.0000000001 : 0.01} max={1000000000} step={preciseCost ? 'any' : '0.01'}
-                  value={line.unitCost || ''} disabled={locked} aria-invalid={!!unitCostError}
+                  value={focusedAmount?.id === unitCostErrorId
+                    ? focusedAmount.text
+                    : line.unitCost ? decimalInputDisplay(String(line.unitCost)) : ''}
+                  disabled={locked} aria-invalid={!!unitCostError}
                   aria-describedby={unitCostError ? `${unitCostErrorId}-error` : undefined}
                   readOnly={line.catalogPartId ? !line.catalogDetails : line.partType === 'kone' && !unlistedKone}
+                  onFocus={() => setFocusedAmount({
+                    id: unitCostErrorId, text: line.unitCost ? decimalInputDisplay(String(line.unitCost)) : '',
+                  })}
                   onBlur={event => {
                     const value = Number(event.target.value)
                     if (value > 0 && value <= 1000000000)
                       updateAmount(unitCostErrorId, { unitCost: roundDecimal(event.target.value, 10) })
+                    setFocusedAmount(undefined)
                   }}
-                  onChange={event => updateAmount(unitCostErrorId, { unitCost: Number(event.target.value) })} />}
+                  onChange={event => {
+                    setFocusedAmount({ id: unitCostErrorId, text: event.target.value })
+                    updateAmount(unitCostErrorId, { unitCost: Number(event.target.value) })
+                  }} />}
                 {!packagePriced && <FieldError id={unitCostErrorId} message={unitCostError ? unitCostErrorMessage : undefined} />}
                 {!locked && line.catalogPartId && !line.catalogDetails && <p className="field-help">{fr
                   ? 'Sélectionnez de nouveau la pièce pour modifier son coût.'
@@ -276,14 +288,21 @@ export function CustomCostLines({ language, labor, materials, setLabor, setMater
                   aria-invalid={sellPriceError} aria-describedby={[
                     sellPriceError && `${sellPriceErrorId}-error`, unlistedKone && `${sellPriceErrorId}-help`,
                   ].filter(Boolean).join(' ') || undefined}
-                  value={line.sellingPrice ?? 0}
+                  value={focusedAmount?.id === sellPriceErrorId
+                    ? focusedAmount.text
+                    : decimalInputDisplay(String(line.sellingPrice ?? 0))}
+                  onFocus={() => setFocusedAmount({
+                    id: sellPriceErrorId, text: decimalInputDisplay(String(line.sellingPrice ?? 0)),
+                  })}
                   onBlur={event => {
                     const value = Number(event.target.value)
                     if (line.sellingPrice != null && value > 0 && value <= 1000000000)
                       updateAmount(sellPriceErrorId, { sellingPrice: roundDecimal(event.target.value, 10) })
+                    setFocusedAmount(undefined)
                   }}
                   onChange={event => {
                     const value = event.target.value === '' ? 0 : Number(event.target.value)
+                    setFocusedAmount({ id: sellPriceErrorId, text: event.target.value })
                     updateAmount(sellPriceErrorId, { sellingPrice: value === 0 ? undefined : value })
                   }} />
                   {unlistedKone && <p id={`${sellPriceErrorId}-help`} className="field-help">{fr
