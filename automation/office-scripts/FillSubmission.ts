@@ -90,7 +90,7 @@ const submissionLabels: Record<string, string> = {
   re_papertype: 'Paper type', re_consultantinvolved: 'Consultant involved', re_competingbids: 'Competing bids',
   re_statedlaborrate: 'Stated labor billing rate', re_timecategory: 'Labor time category',
   re_additionallaborhours: 'Additional labor hours', re_additionalmaterial: 'Additional material',
-  re_additionalmiscellaneous: 'Additional miscellaneous', re_usetax: 'Use-tax rate', re_freight: 'Freight rate',
+  re_additionalmiscellaneous: 'Misc/Permit/Expenses', re_usetax: 'Use-tax rate', re_freight: 'Freight rate',
   re_additionalscope: 'Additional scope', re_sellprice: 'Entered selling price', re_totaltruecost: 'Total true cost',
   re_suggestedprice: 'Suggested sell price', re_suggestedpricewithkonematerial: 'Suggested price with KONE',
   re_konesparessalespricevk13: 'Legacy aggregate VK13', re_billingplan: 'Billing plan',

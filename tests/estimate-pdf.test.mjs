@@ -18,11 +18,17 @@ const draft = {
   phone: '555-1234',
   market: 126110000,
   fields: [
+    { key: 're_leadsource', value: '126110000' },
+    { key: 're_leadcontactname', value: 'Repair Requestor' },
+    { key: 're_leadsourceemail', value: 'requestor@example.invalid' },
     { key: 're_additionalscope', value: 'Replace the pump' },
     { key: 're_proposallanguage', value: '126110001' },
   ],
   equipment: [{ id: 'equipment-id', number: 'E-1', name: 'Elevator', location: 'North', customer: 'Example', oem: 'KONE', matched: true }],
   packages: [{ id: 'package-id', number: 'P-1', nameEn: 'Repair', scopeEn: 'Pump replacement', hours: 2, material: 300 }],
+  laborLines: [{ id: 'labor-id', packageId: 'package-id', role: 126110001, time: 126110001, hours: 3, rate: 125 }],
+  materialLines: [{ id: 'material-id', packageId: 'package-id', description: 'Fastener', vendor: 'Vendor',
+    part: 'ABC-1', partType: 'non-kone', quantity: 2, unitCost: 10, sellingPrice: 12 }],
 }
 const pricing = {
   versionnumber: 7,
@@ -37,14 +43,34 @@ const pricing = {
 test('creates a clearly marked PDF with saved request and pricing values', () => {
   const pdf = createEstimatePdf(draft, pricing, 'en', 'CAD', {
     re_proposallanguage: [{ value: 126110001, en: 'French', fr: 'Français' }],
+    re_leadsource: [{ value: 126110000, en: 'Sales Lead/Rep', fr: 'Piste de vente / représentant' }],
+  }, {
+    branch: 'Hamilton (020)',
+    region: 'Ontario',
+    equipmentType: 'Passenger elevator',
+    jobType: 'Equipment repair',
   })
   const output = Buffer.from(pdf.output('arraybuffer')).toString('latin1')
   assert.ok(output.startsWith('%PDF-'))
   assert.match(output, /DRAFT/)
   assert.match(output, /Replace the pump/)
-  assert.match(output, /Proposal language: French \\\(126110001\\\)/)
+  assert.match(output, /Proposal language: French/)
+  assert.match(output, /Lead Source: Sales Lead\/Rep/)
+  assert.match(output, /Lead Source Name: Repair Requestor/)
+  assert.match(output, /Lead Source Email: requestor@example\.invalid/)
+  assert.doesNotMatch(output, /126110001\\\)/)
+  assert.match(output, /Branch: Hamilton \\\(020\\\)/)
+  assert.match(output, /Province \/ state: Ontario/)
+  assert.match(output, /Equipment type: Passenger elevator/)
+  assert.match(output, /Job type: Equipment repair/)
+  assert.doesNotMatch(output, /branch-id|region-id|equipment-type|job-type/)
+  assert.match(output, /Role: Helper/)
+  assert.match(output, /Time: Double time/)
+  assert.match(output, /Package: P-1/)
+  assert.doesNotMatch(output, /Package: package-id/)
+  assert.match(output, /Part type: Non-KONE/)
   assert.match(output, /Currency code: CAD/)
-  assert.match(output, /Total true cost: 500/)
+  assert.match(output, /Total true cost: 500.00/)
   assert.match(output, /Actual CMII: 28\.57%/)
   assert.equal(estimatePdfFilename(draft), 'REQ-123-draft.pdf')
 })

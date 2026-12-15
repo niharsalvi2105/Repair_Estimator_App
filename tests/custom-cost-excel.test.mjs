@@ -51,6 +51,8 @@ test('labor template starts with a blank import sheet and parser ignores illustr
   assert.deepEqual(workbook.worksheets[0].getRow(1).values.slice(1), [...CUSTOM_COST_EXCEL_HEADERS.labor])
   assert.equal(workbook.worksheets[0].getCell('A2').value, null)
   assert.equal(workbook.worksheets[1].name, 'Instructions')
+  const guidance = workbook.worksheets[1].getColumn(2).values.join('\n')
+  assert.match(guidance, /Shared Across Package/)
   assert.match(String(workbook.worksheets[1].getCell('A10').value), /not imported/i)
 
   workbook.worksheets[0].addRow(['00001234', 2, 0, 1.5, 0, 0, 0])
@@ -80,6 +82,22 @@ test('labor expands each positive role and shift without merging duplicate equip
   assert.deepEqual(lines.map((line) => line.equipmentNumber), Array(4).fill('UNIT-7'))
 })
 
+test('labor and material accept Shared Across Package as a package-wide equipment value', async () => {
+  const labor = await readCustomCostExcel(
+    await laborBook([['Shared Across Package', 2, 0, 1.5, 0, 0, 0]]),
+    'labor', 'en', packageId, equipment, 10,
+  )
+  assert.equal(labor.length, 2)
+  assert.deepEqual(labor.map((line) => line.equipmentNumber), ['', ''])
+
+  const materials = await readCustomCostExcel(
+    await materialBook([['Shared Across Package', 'Bearing', 'Supplier', 'Non-KONE', 'P-1', 3, 12.35]]),
+    'material', 'en', packageId, equipment, 10,
+  )
+  assert.equal(materials.length, 1)
+  assert.equal(materials[0].equipmentNumber, '')
+})
+
 test('labor validates expanded line budgets, equipment text, and numeric identifier formatting', async () => {
   await assert.rejects(async () => readCustomCostExcel(
     await laborBook([['UNIT-7', 1, 1, 1, 0, 0, 0]]), 'labor', 'en', packageId, equipment, 2,
@@ -105,10 +123,12 @@ test('material template roundtrips manual rows and leaves KONE pricing to catalo
   ])
   assert.equal(workbook.worksheets[0].getCell('K1').value, 'Unit Sell Price')
   assert.equal(workbook.worksheets[0].getCell('A2').value, null)
-  assert.equal(workbook.worksheets[1].getCell('A12').value, 'EXAMPLE-ONLY-001')
+  const exampleRows = workbook.worksheets[1].getColumn(1).values
+  assert.equal(exampleRows.find((value) => value === 'EXAMPLE-ONLY-001'), 'EXAMPLE-ONLY-001')
   workbook.worksheets[0].addRow(['00001234', 'Pump', '', '', 'Acme', 'Non-KONE', 'PN-01', 2, 12.35, 24.7, 18])
   workbook.worksheets[0].addRow(['UNIT-7', '', '', '', '', 'kOnE', '00042', 1])
-  assert.match(String(workbook.worksheets[1].getCell('B8').value), /MD04 Unit Cost and VK13 Unit Price.*not template columns/)
+  const materialGuidance = workbook.worksheets[1].getColumn(2).values.join('\n')
+  assert.match(materialGuidance, /MD04 Unit Cost and VK13 Unit Price.*not template columns/)
   const lines = await readCustomCostExcel(
     new Uint8Array(await workbook.xlsx.writeBuffer()).buffer, 'material', 'en', packageId, equipment, 2,
   )
@@ -216,13 +236,17 @@ test('Unlisted Part imports unlisted KONE and Non-KONE rows and rejects incomple
   assert.equal(listed.pricingSource, undefined)
   const [blank] = await parse([['UNIT-7', '', '', 'KONE', '00042', 1]])
   assert.equal(blank.pricingSource, undefined)
+  const [unpricedKone] = await parse([
+    ['UNIT-7', 'Gear', '', 'KONE', 'P-1', 1, 12, 0, 'Yes'],
+  ])
+  assert.equal(unpricedKone.sellingPrice, undefined)
   const eightColumns = CUSTOM_COST_EXCEL_HEADERS.material.slice(0, -1)
   assert.equal((await parse([['UNIT-7', 'Pump', '', 'Non-KONE', 'P-1', 1, 5]], eightColumns)).length, 1)
 
   for (const [row, message] of [
     [['UNIT-7', '', '', 'KONE', 'P-1', 1, 12, 30, 'Yes'], /Material Description/],
     [['UNIT-7', 'Gear', '', 'KONE', 'P-1', 1, '', 30, 'Yes'], /Unit Cost is required/],
-    [['UNIT-7', 'Gear', '', 'KONE', 'P-1', 1, 12, '', 'Yes'], /Unit Sell Price is required/],
+
     [['UNIT-7', 'Pump', '', 'Non-KONE', 'P-1', 1, 5, '', 'No'], /always entered manually/],
     [['UNIT-7', 'Pump', '', 'Non-KONE', 'P-1', 1, 5, '', 'Maybe'], /Yes, No or blank/],
   ]) await assert.rejects(() => parse([row]), message)
@@ -231,7 +255,7 @@ test('Unlisted Part imports unlisted KONE and Non-KONE rows and rejects incomple
 })
 
 test('rejects invalid sell prices and untrusted catalog columns while accepting manual Non-KONE price', async () => {
-  for (const price of [0, -1, 1000000001, 0.00000000001, { formula: '1+1', result: 2 }]) {
+  for (const price of [-1, 1000000001, 0.00000000001, { formula: '1+1', result: 2 }]) {
     const bytes = await materialBook([['UNIT-7', '', '', 'KONE', 'P-1', 1, '', price]])
     await assert.rejects(() => readCustomCostExcel(bytes, 'material', 'fr', packageId, equipment, 10), /Ligne 2/)
   }

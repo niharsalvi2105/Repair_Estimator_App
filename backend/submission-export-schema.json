@@ -45,6 +45,29 @@
       }
     }
   ],
+  "exportPayload": {
+    "schemaVersion": "1",
+    "optionalSubmissionPdf": {
+      "property": "submissionPdf",
+      "draftSubmitRequired": true,
+      "filenameMaxLength": 200,
+      "attachmentBase64MaxCharacters": 600000,
+      "validation": "PDF signature begins with %PDF-",
+      "storage": "re_estimateexport.re_payload"
+    },
+    "pdfOnlySubmission": {
+      "status": "local-source-not-deployed",
+      "operation": "submissionpdf",
+      "outputMode": "submissionpdf",
+      "deliveryState": "stored",
+      "submissionKey": "submissionpdf:<estimate-id>",
+      "requirements": [
+        "Isolate the existing share flow to share-mode rows.",
+        "Verify export lock registrations, caller and flow permissions, active alternate key, retention and transactional rollback before deployment.",
+        "Update the live review flow surgically to attach the unique stored PDF without overwriting its existing routing or connections."
+      ]
+    }
+  },
   "relationships": { "delete": "Restrict", "assign": "NoCascade", "share": "NoCascade", "unshare": "NoCascade", "reparent": "NoCascade" },
   "customApi": {
     "name": "re_EstimateExport",

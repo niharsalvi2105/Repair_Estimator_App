@@ -8,7 +8,10 @@ function source() {
     id: 'old', mode: 'load', version: '42', number: '00042', status: 126110002, title: 'Old job',
     salesperson: 'Old salesperson', pricingState: '2026.4', market: 126110000, branchId: 'branch', stateId: 'state',
     equipmentTypeId: 'type', jobTypeId: 'job', building: 'Office', customer: 'Customer', email: 'test@example.invalid', phone: '',
-    fields: [...OPPORTUNITY_FIELDS.map(key => ({ key, value: key === 're_proposallanguage' ? '126110000' : '' })),
+    fields: [...OPPORTUNITY_FIELDS.filter(key => !['re_leadsource', 're_leadcontactname', 're_leadsourceemail'].includes(key))
+      .map(key => ({ key, value: key === 're_proposallanguage' ? '126110000' : '' })),
+      { key: 're_leadsource', value: '126110000' }, { key: 're_leadcontactname', value: 'Old requestor' },
+      { key: 're_leadsourceemail', value: 'old@example.invalid' },
       { key: 're_hasbeenapproved', value: '126110000' }, { key: 're_sellprice', value: '500' },
       { key: 're_statedlaborrate', value: '200' }, { key: 're_additionalscope', value: 'Scope' },
       { key: 're_konesparessalespricevk13', value: '99' }, { key: 're_billingplan', value: '126110001' }],
@@ -33,7 +36,12 @@ function transport() {
     branches: async () => [{ re_branchid: 'branch', re_market: 126110000, _re_country_value: 'country', _re_currency_value: 'currency' }],
     references: async () => ({ equipmentTypes: [{ id: 'type' }], jobTypes: [{ id: 'job' }] }),
     locations: async () => ({ currencies: [{ id: 'currency' }], states: [{ id: 'state', countryId: 'country' }] }),
-    choices: async () => ({ re_proposallanguage: [{ value: 126110000 }], re_billingplan: [{ value: 126110001 }] }),
+    choices: async () => ({
+      re_leadsource: [{ value: 126110000 }],
+      re_proposallanguage: [{ value: 126110000 }],
+      re_billingplan: [{ value: 126110001 }],
+      re_hasbeenapproved: [{ value: 126110000 }],
+    }),
     equipment: async (_branch, numbers) => numbers.map(number => ({
       re_equipmentid: number === 'E1' ? 'equipment' : number, re_equipment: number, re_equipmentname: 'Current master',
     })),
@@ -73,11 +81,27 @@ test('default clone copies only approved Opportunity values, with fresh unsaved 
   assert.equal(copy.version, null)
   assert.equal(copy.title, '')
   for (const key of ['number', 'status', 'salesperson', 'pricingState']) assert.equal(copy[key], undefined)
-  assert.deepEqual(copy.fields.map(field => field.key), [...OPPORTUNITY_FIELDS])
+  assert.deepEqual(copy.fields.map(field => field.key).sort(), [...OPPORTUNITY_FIELDS, 're_hasbeenapproved'].sort())
+  assert.equal(copy.fields.find(field => field.key === 're_leadsource')?.value, '126110000')
+  assert.equal(copy.fields.find(field => field.key === 're_leadcontactname')?.value, 'Old requestor')
+  assert.equal(copy.fields.find(field => field.key === 're_leadsourceemail')?.value, 'old@example.invalid')
   assert.deepEqual(copy.equipment, [])
   assert.deepEqual(copy.packages, [])
   assert.deepEqual(copy.laborLines, [])
   assert.deepEqual(original, before)
+})
+
+test('clone copies approval and resets request-specific pricing for drafts and submitted records in every market', () => {
+  for (const market of [126110000, 126110001, 126110002]) {
+    for (const status of [126110000, 126110002]) {
+      const original = { ...source(), market, status }
+      const copy = cloneRequest(original, { ...DEFAULT_CLONE_SECTIONS, notes: true, custom: true, packages: true }, 'new')
+      assert.equal(copy.fields.find(field => field.key === 're_hasbeenapproved')?.value, '126110000',
+        `approval not copied for market ${market}, status ${status}`)
+      assert.equal(copy.fields.some(field => ['re_sellprice', 're_statedlaborrate',
+        're_konesparessalespricevk13'].includes(field.key)), false)
+    }
+  }
 })
 test('cloning preserves selected Account and Contact references', () => {
   const original = {

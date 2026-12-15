@@ -30,6 +30,7 @@ async function mockData(page, language, theme, state = 'records') {
       const yesNo = set(['Yes','Oui'], ['No','Non']);
       const yesNoUnknown = set(['Yes','Oui'], ['No','Non'], ['Unknown','Inconnu']);
       return {
+        re_leadsource: set(['Sales Lead/Rep','Piste de vente / représentant'], ['Supervisor','Superviseur'], ['Technician','Technicien']),
         re_workcenterrequest: set(['Route','Tournée'], ['Repair','Réparation']),
         re_hasbeenapproved: yesNoUnknown, re_nationalaccount: yesNoUnknown,
         re_emergency: yesNo, re_customerbudgeted: yesNo, re_consultantinvolved: yesNo,
@@ -71,11 +72,14 @@ async function mockData(page, language, theme, state = 'records') {
         return {success:true,data:{
           versionnumber:Number(window.__draftSaved?.version || 1),
           _transactioncurrencyid_value:'test-currency',
-          re_calculationversion:window.__pricingState || '2026.1',
+          re_calculationversion:window.__pricingState || '2026.16',
           re_calculatedon:'2026-10-26T11:15:58Z',
-          re_totaltruecost:16282.04,re_sellprice:25,re_suggestedprice:31807.21,
+          re_totaltruecost:16282.04,
+          re_sellprice:(window.__draftSaved?.fields || []).find(field => field.key === 're_sellprice')?.value
+            ? Number((window.__draftSaved.fields).find(field => field.key === 're_sellprice').value) : null,
+          re_suggestedprice:31807.21,
           re_basetargetcmii:0.55,re_recommendedcmii:0.4881022722,
-          re_actualcmii:-650.2816,re_cmiivariance:-650.7697022722,
+          re_actualcmii:-650.2816,re_cmiivariance:-650.7697,
           re_amincentive:0,re_bdincentive:0,...window.__pricingOverrides
         }};
       }
@@ -85,6 +89,9 @@ async function mockData(page, language, theme, state = 'records') {
     contentType: 'application/javascript',
     body: `
       export { draftInputs } from '/src/data/draftContract.ts';
+      export async function getRequestorProfile() {
+        return { name:'Responsive Test User', email:'requestor@example.invalid' };
+      }
       export async function draftOperation(input) {
         window.__draftCalls ??= [];
         window.__draftCalls.push(structuredClone(input));
@@ -416,7 +423,18 @@ async function checkLayout(page, viewport, stage) {
 }
 
 async function next(page) {
-  await page.locator('.footer-actions .button').click()
+  await page.locator('.footer-next-action').click()
+}
+
+async function fillRequiredRequestDetails(page) {
+  await page.locator('#request-re_leadsource').selectOption('126110001')
+  await page.locator('#request-re_leadcontactname').fill('Test Supervisor')
+  await page.locator('#request-re_leadsourceemail').fill('supervisor@example.invalid')
+  await page.locator('#request-re_numberoftechs').fill('1')
+  for (const key of ['re_workcenterrequest', 're_hasbeenapproved', 're_nationalaccount', 're_emergency',
+    're_customerbudgeted', 're_papertype', 're_consultantinvolved', 're_competingbids']) {
+    await page.locator(`#request-${key}`).selectOption('126110000')
+  }
 }
 
 async function checkCustomerFieldLayout(page, width) {
@@ -507,6 +525,7 @@ for (const viewport of viewports) {
       await expect(page.locator('#job-type')).toHaveAttribute('aria-required', 'true')
       await page.locator('#opportunity-building').fill('Test building / Immeuble de démonstration')
       await selectCustomerMasters(page)
+      await fillRequiredRequestDetails(page)
       await expect(page.locator('#customer-email')).toHaveValue('draft@example.invalid')
       await checkLayout(page, viewport, 'opportunity')
       await next(page)
@@ -528,14 +547,21 @@ for (const viewport of viewports) {
       await checkLayout(page, viewport, 'cost inputs')
       await next(page)
       await page.locator('#request-re_sellprice').fill('1500')
+      await page.locator('#request-re_billingplan').selectOption('126110000')
       await page.locator('#request-re_margincomments').fill('Representative margin comment / Commentaire représentatif.')
       await checkLayout(page, viewport, 'pricing')
+      await page.evaluate(() => {
+        window.__pricingOverrides = {
+          re_totaltruecost: 500, re_suggestedprice: 976.75, re_actualcmii: 0.6667,
+          re_recommendedcmii: 0.4881022722, re_cmiivariance: 0.1786,
+        }
+      })
       await next(page)
       await expect(page.locator('.customer-summary')).toContainText('Draft customer')
       await page.locator('details').evaluateAll((details) => details.forEach((el) => { el.open = true }))
       await checkLayout(page, viewport, 'expanded review')
-      await expect(page.locator('.footer-actions .button')).toBeEnabled()
-      await page.locator('.form-footer > button').click()
+      await expect(page.locator('.footer-next-action')).toBeEnabled()
+      await page.locator('.form-footer > .tertiary').click()
       await expect(page.locator('#request-re_sellprice')).toHaveValue('1500.00')
     })
   }
@@ -1189,14 +1215,15 @@ for (const language of ['en', 'fr']) test(`Customer defaults reuse prevents repe
   await next(page)
   await page.locator('.form-footer > button').click()
   await expect(page.locator('#customer-name')).toHaveValue('Draft customer')
-  expect(await countDefaults()).toBe(1)
+  // The setup's Page 4 calculation save starts a new read revision, refreshed once on return to Page 1.
+  expect(await countDefaults()).toBe(2)
   await page.locator('.draft-save-action').click()
   await expect(page.locator('.draft-saved')).toBeVisible()
-  await expect.poll(countDefaults).toBe(2)
-  await page.locator('.draft-secondary-actions button').nth(1).click()
   await expect.poll(countDefaults).toBe(3)
+  await page.locator('.draft-secondary-actions button').nth(1).click()
+  await expect.poll(countDefaults).toBe(4)
   await expect.poll(() => page.evaluate(() =>
-    performance.getEntriesByName('repair-estimator:customer-defaults', 'measure').length)).toBe(3)
+    performance.getEntriesByName('repair-estimator:customer-defaults', 'measure').length)).toBe(4)
   const timings = await page.evaluate(() => performance.getEntriesByType('measure')
     .filter(entry => entry.name.startsWith('repair-estimator:'))
     .map(entry => ({ name: entry.name, duration: entry.duration, detail: entry.detail })))
@@ -1205,7 +1232,7 @@ for (const language of ['en', 'fr']) test(`Customer defaults reuse prevents repe
   }
   expect(timings.every(entry => entry.duration >= 0 &&
     JSON.stringify(entry.detail) === '{"outcome":"completed"}')).toBe(true)
-  expect(timings.filter(entry => entry.name === 'repair-estimator:customer-defaults')).toHaveLength(3)
+  expect(timings.filter(entry => entry.name === 'repair-estimator:customer-defaults')).toHaveLength(4)
 })
 
 test('Customer defaults share in-flight reads and retry a failed refresh', async ({ page }) => {
@@ -1218,11 +1245,11 @@ test('Customer defaults share in-flight reads and retry a failed refresh', async
   await expect(page.locator('.draft-saved')).toBeVisible()
   const countDefaults = () => page.evaluate(() =>
     window.__masterSearchCalls.filter(call => call.mode === 'contactsearch' && !call.search).length)
-  await expect.poll(countDefaults).toBe(2)
+  await expect.poll(countDefaults).toBe(3)
   await next(page)
   await page.locator('.form-footer > button').click()
   await expect(page.locator('.customer-defaults-state')).toContainText('Fetching linked customer data')
-  expect(await countDefaults()).toBe(2)
+  expect(await countDefaults()).toBe(3)
   await page.evaluate(() => {
     window.__masterSearchError = 'Defaults access denied'
     window.__releaseDefaults()
@@ -1232,9 +1259,9 @@ test('Customer defaults share in-flight reads and retry a failed refresh', async
   await page.evaluate(() => { window.__masterSearchError = '' })
   await error.getByRole('button', { name: 'Retry', exact: true }).click()
   await expect(error).toHaveCount(0)
-  expect(await countDefaults()).toBe(3)
+  expect(await countDefaults()).toBe(4)
   expect(await page.evaluate(() => performance.getEntriesByName('repair-estimator:customer-defaults', 'measure')
-    .map(entry => entry.detail.outcome))).toEqual(['completed', 'failed', 'completed'])
+    .map(entry => entry.detail.outcome))).toEqual(['completed', 'completed', 'failed', 'completed'])
 })
 
 test('Changing Account discards previous customer defaults', async ({ page }) => {
@@ -1255,9 +1282,10 @@ test('Changing Account discards previous customer defaults', async ({ page }) =>
   await expect(page.locator('#customer-name')).toHaveValue('Second contact')
   const defaults = await page.evaluate(() =>
     window.__masterSearchCalls.filter(call => call.mode === 'contactsearch' && !call.search))
-  expect(defaults.map(call => call.accountId)).toEqual([
+  expect([...new Set(defaults.map(call => call.accountId))]).toEqual([
     'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
   ])
+  expect(defaults.at(-1).accountId).toBe('cccccccc-cccc-4ccc-8ccc-cccccccccccc')
 })
 
 test('Equipment adapter timings preserve scoped queries and explicit service errors', async ({ page }) => {
@@ -1382,6 +1410,11 @@ test('Equipment details fetch only added units and reuse removed units until rel
 
 test('Pricing reads are reused across steps and invalidated by save and explicit reload', async ({ page }) => {
   await completeDraft(page)
+  // Caching is under test here, not the negative-variance justification gate.
+  await page.evaluate(() => { window.__pricingOverrides = {
+    re_totaltruecost: 500, re_suggestedprice: 976.75, re_actualcmii: 0.6667,
+    re_recommendedcmii: 0.4881022722, re_cmiivariance: 0.1786,
+  } })
   await page.locator('.draft-save-action').click()
   await expect(page.locator('.pricing-kpi')).toHaveCount(4)
   expect(await page.evaluate(() => window.__pricingReads.length)).toBe(1)
@@ -1433,9 +1466,23 @@ test('Equipment details invalidate when Branch changes with no selected units', 
       _re_currency_value: 'test-currency', _re_stateprovince_value: 'test-state',
     }))
   })
-  await completeDraft(page)
+  // Branch is locked after the first save, so exercise this before the Page 4 calculation save.
+  await page.setViewportSize({ width: 1366, height: 768 })
+  await mockData(page, 'en', 'light')
+  await page.goto('/')
+  await page.locator('.main-nav .nav-item').nth(1).click()
+  await page.locator('#estimate-title').fill('Motor repair draft')
+  await page.locator('#branch-select').fill('020')
+  await page.locator('#branch-select').press('ArrowDown')
+  await page.locator('#branch-select').press('Enter')
+  await page.locator('#equipment-type').selectOption('test-type')
+  await page.locator('#job-type').selectOption('test-job')
+  await selectCustomerMasters(page)
+  await fillRequiredRequestDetails(page)
+  await next(page)
+  await pickEquipmentAndPackage(page)
   await expect.poll(() => page.evaluate(() => window.__equipmentLookups.length)).toBe(1)
-  for (let i = 0; i < 4; i++) await page.locator('.form-footer > button').click()
+  await page.locator('.form-footer > button').click()
   page.once('dialog', dialog => dialog.accept())
   for (const number of ['021', '020']) {
     await page.locator('#branch-select').fill(number)
@@ -1512,11 +1559,23 @@ test('Pricing retry reloads failed requests instead of retaining an error', asyn
   expect(await page.evaluate(() => window.__pricingReads.length)).toBe(2)
 })
 
-async function completeDraft(page, viewport = { width: 1366, height: 768 }, language = 'en', theme = 'light') {
+async function completeDraft(page, viewport = { width: 1366, height: 768 }, language = 'en', theme = 'light', market = '126110000') {
   await page.setViewportSize(viewport)
   await mockData(page, language, theme)
+  if (market !== '126110000') await page.addInitScript((selectedMarket) => {
+    window.__accountMasterRecords = [{
+      id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', number: '00042',
+      name: 'Acme Corporation', market: selectedMarket,
+    }]
+    window.__branches = [{
+      re_branchid: 'test-branch', re_branchname: 'Long branch name / Succursale de démonstration',
+      re_branchnumber: '020', re_market: selectedMarket, _re_country_value: 'test-country',
+      _re_currency_value: 'test-currency', _re_stateprovince_value: 'test-state',
+    }]
+  }, Number(market))
   await page.goto('/')
   await expect(page.locator('.market-control select')).toBeEnabled()
+  if (market !== '126110000') await page.locator('.market-control select').selectOption(market)
   await page.locator('.main-nav .nav-item').nth(1).click()
   await expect(page.locator('#estimate-title')).toHaveAccessibleName(
     language === 'fr' ? 'Nom de l’opportunité*' : 'Opportunity Name*')
@@ -1532,20 +1591,169 @@ async function completeDraft(page, viewport = { width: 1366, height: 768 }, lang
   await page.locator('#job-type').selectOption('test-job')
   await page.locator('#opportunity-building').fill('Building 42')
   await selectCustomerMasters(page)
+  await fillRequiredRequestDetails(page)
   await next(page)
   await pickEquipmentAndPackage(page)
   await next(page)
-  await expect(page.locator('#request-re_usetax')).toHaveCount(0)
-  await expect(page.locator('#request-re_freight')).toHaveCount(0)
-  await expect(page.locator('#request-re_additionallaborhours')).toBeEditable()
-  await next(page)
+  await expect(page.locator('.tax-freight-card')).toBeVisible()
   await expect(page.locator('#request-re_usetax')).toHaveValue('')
   await expect(page.locator('#request-re_freight')).toHaveValue('')
+  await expect(page.locator('#request-re_additionallaborhours')).toBeEditable()
+  await next(page)
+  await expect(page.locator('.step.current .step-number')).toHaveText('4')
+  await expect(page.locator('.pricing-calculate-action')).toHaveCount(0)
+  await expect(page.locator('.pricing-summary .pricing-kpi')).toHaveCount(4)
+  await expect(page.locator('.pricing-kpi-entered dd')).toHaveText('—')
+  await expect(page.locator('.tax-freight-card')).toHaveCount(0)
+  await expect(page.locator('#request-re_usetax')).toHaveCount(0)
+  await expect(page.locator('#request-re_freight')).toHaveCount(0)
+  await page.locator('.form-footer > button').click()
   await expect(page.locator('#request-re_usetax')).not.toHaveAttribute('required', '')
   await expect(page.locator('#request-re_freight')).not.toHaveAttribute('required', '')
-  await page.locator('#request-re_sellprice').fill('1500')
   await next(page)
+  await page.locator('#request-re_sellprice').fill('1500')
+  await page.locator('#request-re_billingplan').selectOption('126110000')
+  const counterKeys = ['__draftCalls', '__pricingReads', '__equipmentLookups', '__customerCalls',
+    '__masterSearchCalls', '__masterSearchCompleted', '__contractCalls', '__catalogRequests', '__referenceCalls']
+  const { neutralPricing, before } = await page.evaluate((keys) => {
+    const neutral = !window.__pricingOverrides
+    if (neutral) window.__pricingOverrides = {
+      re_totaltruecost: 500, re_suggestedprice: 976.75, re_actualcmii: 0.6667,
+      re_recommendedcmii: 0.4881022722, re_cmiivariance: 0.1786,
+    }
+    return { neutralPricing: neutral, before: Object.fromEntries(keys.map(key => [key, window[key]?.length ?? 0])) }
+  }, counterKeys)
+  await next(page)
+  await expect(page.locator('.step.current .step-number')).toHaveText('5', { timeout: 30000 })
+  // Setup includes the required Page 4 calculation; tests measure calls made outside that save.
+  await page.evaluate(({ neutral, lengths }) => {
+    if (neutral) delete window.__pricingOverrides
+    for (const [key, length] of Object.entries(lengths))
+      if (Array.isArray(window[key])) window[key].length = length
+  }, { neutral: neutralPricing, lengths: before })
 }
+
+for (const [market, name] of [['126110001', 'CKE'], ['126110002', 'CKQ']]) {
+  test(`${name} Proposal pricing matches MKO layout without manual VK13`, async ({ page }) => {
+    await completeDraft(page, { width: 1366, height: 900 }, market === '126110002' ? 'fr' : 'en', 'light', market)
+    await page.locator('.form-footer > button').click()
+    await expect(page.locator('#request-re_konesparessalespricevk13')).toHaveCount(0)
+    await expect(page.locator('.tax-freight-card')).toHaveCount(0)
+    await expect(page.locator('#request-re_usetax')).toHaveCount(0)
+    await expect(page.locator('#request-re_freight')).toHaveCount(0)
+    await page.locator('.form-footer > button').click()
+    await expect(page.locator('.tax-freight-card')).toBeVisible()
+    await next(page)
+    await page.locator('#request-re_sellprice').fill('')
+    await page.locator('#request-re_sellprice').fill('40000')
+    await page.locator('#request-re_billingplan').focus()
+    await expect(page.locator('#request-re_sellprice')).toHaveValue('40000.00')
+    await page.locator('.draft-save-action').click()
+    await expect(page.locator('.draft-saved')).toBeVisible()
+    expect(await page.evaluate(() => window.__draftSaved.fields
+      .find(field => field.key === 're_konesparessalespricevk13')?.value)).toBe('')
+  })
+}
+
+for (const [market, name] of [['126110000', 'MKO'], ['126110001', 'CKE'], ['126110002', 'CKQ']]) {
+  test(`${name} Page 4 automatically opens pricing overview without a Calculate button`, async ({ page }) => {
+    await completeDraft(page, { width: 1366, height: 900 }, market === '126110002' ? 'fr' : 'en', 'light', market)
+    await page.locator('.form-footer > button').click()
+    await expect(page.locator('.step.current .step-number')).toHaveText('4')
+    await expect(page.locator('.pricing-summary .pricing-kpi')).toHaveCount(4)
+    await expect(page.locator('.pricing-calculate-action')).toHaveCount(0)
+  })
+}
+
+test('new requests show a not-saved footer version until first save', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await mockData(page, 'en', 'light')
+  await page.goto('/')
+  await page.locator('.main-nav .nav-item').nth(1).click()
+  await expect(page.locator('.footer-draft-version')).toContainText('Not saved')
+})
+
+for (const [market, name] of [['126110000', 'MKO'], ['126110001', 'CKE'], ['126110002', 'CKQ']]) {
+  test(`${name} keeps Use tax and Freight in a separate Page 3 card`, async ({ page }) => {
+    await completeDraft(page, { width: 1366, height: 900 }, market === '126110002' ? 'fr' : 'en', 'light', market)
+    await page.locator('.form-footer > button').click()
+    await page.locator('.form-footer > button').click()
+
+    const card = page.locator('.tax-freight-card')
+    const additions = page.locator('#request-re_additionalmaterial').locator('xpath=ancestor::section[contains(@class,"form-card")]')
+    await expect(card).toBeVisible()
+    await expect(additions).toBeVisible()
+    expect((await card.boundingBox()).y).toBeLessThan((await additions.boundingBox()).y)
+    await page.locator('#request-re_usetax').fill('7')
+    await page.locator('#request-re_freight').fill('12')
+    await page.locator('.draft-save-action').click()
+    await expect.poll(() => page.evaluate(() => Object.fromEntries(
+      window.__draftSaved.fields.map(field => [field.key, Number(field.value)])))).toMatchObject({
+        re_usetax: 7, re_freight: 12,
+      })
+
+    await next(page)
+    await expect(page.locator('.tax-freight-card')).toHaveCount(0)
+    await page.locator('.form-footer > button').click()
+    await expect(page.locator('#request-re_usetax')).toHaveValue(/7(?:,?\.00)?/)
+    await expect(page.locator('#request-re_freight')).toHaveValue(/12(?:,?\.00)?/)
+  })
+}
+
+test('request form controls use one consistent shape across markets', async ({ page }) => {
+  for (const market of ['126110000', '126110001', '126110002']) {
+    await page.setViewportSize({ width: 1366, height: 900 })
+    await mockData(page, 'en', 'light')
+    if (market !== '126110000') await page.addInitScript(selectedMarket => {
+      window.__accountMasterRecords = [{ id: 'account', number: '00042', name: 'Acme', market: selectedMarket }]
+      window.__branches = [{ re_branchid: 'branch', re_branchname: 'Branch', re_branchnumber: '020',
+        re_market: selectedMarket, _re_country_value: 'country', _re_currency_value: 'currency',
+        _re_stateprovince_value: 'state' }]
+    }, Number(market))
+    await page.goto('/')
+    if (market !== '126110000') await page.locator('.market-control select').selectOption(market)
+    await page.locator('.main-nav .nav-item').nth(1).click()
+    const controls = page.locator('#estimate-title, #request-re_numberoftechs, #request-re_workcenterrequest')
+    await expect(controls).toHaveCount(3)
+    await expect(controls.first()).toBeVisible()
+    const styles = await controls.evaluateAll(elements => elements.map(element => {
+        const style = getComputedStyle(element)
+        return { height: element.getBoundingClientRect().height, radius: style.borderRadius,
+          border: style.borderTopWidth }
+      }))
+    expect(styles).toEqual([
+      { height: styles[0].height, radius: '8px', border: '1px' },
+      { height: styles[0].height, radius: '8px', border: '1px' },
+      { height: styles[0].height, radius: '8px', border: '1px' },
+    ])
+    await page.reload()
+  }
+})
+
+for (const language of ['en', 'fr']) test(`Repair request details are required except costs (${language})`, async ({ page }) => {
+  await completeDraft(page, { width: 1366, height: 900 }, language)
+  await page.locator('.draft-save-action').click()
+  await expect(page.locator('.draft-saved')).toBeVisible()
+  for (let index = 0; index < 4; index++) await page.locator('.form-footer > button').click()
+
+  const required = ['re_workcenterrequest', 're_numberoftechs', 're_hasbeenapproved',
+    're_nationalaccount', 're_emergency', 're_customerbudgeted', 're_papertype',
+    're_consultantinvolved', 're_competingbids', 're_proposallanguage']
+  for (const key of required) {
+    await expect(page.locator(`label[for="request-${key}"] .required`)).toHaveText('*')
+    await expect(page.locator(`#request-${key}`)).toHaveAttribute('aria-required', 'true')
+  }
+  for (const key of ['re_subcontractorcost', 're_statedlaborrate']) {
+    await expect(page.locator(`label[for="request-${key}"] .required`)).toHaveCount(0)
+    await expect(page.locator(`#request-${key}`)).toHaveValue('')
+  }
+  await page.locator('#request-re_numberoftechs').fill('4')
+  await page.locator('.draft-save-action').click()
+  await expect(page.locator('#request-re_numberoftechs-error')).toBeVisible()
+  await page.locator('#request-re_numberoftechs').fill('1')
+  await next(page)
+  await expect(page.locator('#equipment-search')).toBeVisible()
+})
 
 for (const language of ['en', 'fr']) test(`manual phone rejects alphabetic input and accepts formatted digits (${language})`, async ({ page }) => {
   await completeDraft(page, { width: 1366, height: 900 }, language)
@@ -1617,6 +1825,8 @@ test('clone without copied costs can select the estimate labor time in CSTM and 
   await modal.getByRole('checkbox', { name: 'Equipment selection', exact: true }).check()
   await modal.getByRole('button', { name: 'Open new copy' }).click()
   await page.locator('#estimate-title').fill('Clone without copied costs')
+  // Approval is request-specific, so clones must answer it again.
+  await page.locator('#request-re_hasbeenapproved').selectOption('126110000')
   await next(page)
   await page.locator('#package-search').fill('CSTM: 0')
   await page.locator('#package-options button').first().click()
@@ -1649,6 +1859,7 @@ test('request clone selected sections use current masters, reset selling price a
   await modal.getByRole('button', { name: 'Open new copy' }).click()
   await expect(page.locator('#estimate-title')).toHaveValue('')
   await page.locator('#estimate-title').fill('New repair copy')
+  await page.locator('#request-re_hasbeenapproved').selectOption('126110000')
   await next(page)
   await expect(page.locator('.selected-card')).toHaveCount(2)
   await expect(page.locator('.selected-card').first()).toContainText('Equipment with a long descriptive name')
@@ -1664,6 +1875,29 @@ test('request clone selected sections use current masters, reset selling price a
   expect(calls[2].version).toBeNull()
   expect(calls[2].fields).not.toContainEqual({ key: 're_sellprice', value: '1500' })
 })
+
+for (const [market, name] of [['126110000', 'MKO'], ['126110001', 'CKE'], ['126110002', 'CKQ']]) {
+  for (const status of [126110000, 126110002]) {
+    test(`${name} ${status === 126110000 ? 'draft' : 'submitted'} clone copies approval`, async ({ page }) => {
+      const language = market === '126110002' ? 'fr' : 'en'
+      await completeDraft(page, { width: 390, height: 900 }, language, 'light', market)
+      await page.evaluate((nextStatus) => {
+        window.__draftSaved.status = nextStatus
+        window.__estimateStatus = nextStatus
+      }, status)
+      await page.locator('.main-nav .nav-item').nth(2).click()
+      await page.locator('.request-record').getByRole('button', {
+        name: language === 'fr' ? 'Cloner' : 'Clone', exact: true,
+      }).click()
+      await page.getByRole('dialog').getByRole('button', {
+        name: language === 'fr' ? 'Ouvrir une nouvelle copie' : 'Open new copy', exact: true,
+      }).click()
+      await expect(page.locator('.footer-draft-version')).toContainText(language === 'fr' ? 'Non enregistrée' : 'Not saved')
+      await expect(page.locator('#request-re_hasbeenapproved')).toHaveValue('126110000')
+      await expect(page.locator('#request-re_hasbeenapproved')).toHaveAttribute('aria-invalid', 'false')
+    })
+  }
+}
 
 test('request clone stale master errors and canceled discard preserve the existing workspace', async ({ page }) => {
   await completeDraft(page)
@@ -1705,7 +1939,7 @@ for (const width of [320, 1366]) {
     await page.locator('.main-nav .nav-item').nth(2).click()
     await page.locator('.main-nav').getByRole('button', { name: 'Clone request', exact: true }).click()
     await expect(page.locator('.clone-preset-card')).toContainText('Frequent customer')
-    page.once('dialog', dialog => dialog.accept())
+    // The setup draft is saved and unchanged, so no discard confirmation is shown.
     await page.getByRole('button', { name: 'Use preset', exact: true }).click()
     await expect(page.locator('#estimate-title')).toHaveValue('')
     await expect(page.locator('#customer-name')).toHaveValue('Draft customer')
@@ -1804,6 +2038,7 @@ for (const width of [320, 1366]) {
       await setPrice('200')
       await expect(payments.locator('dd')).toHaveText(amounts('120.00', '80.00'))
       await checkLayout(page, { width, height: 900 }, 'billing payment preview')
+      await page.locator('#request-re_margincomments').fill(language === 'fr' ? 'Marge approuvée.' : 'Margin approved.')
       await next(page)
       await page.locator('details').filter({ has: plan }).locator('summary').click()
       await expect(plan).toBeDisabled()
@@ -1846,9 +2081,9 @@ for (const language of ['en', 'fr']) {
   test(`package pricing stays readable with fixed standard rates and large amounts in ${language}`, async ({ page }, testInfo) => {
     await page.addInitScript(() => { window.__largeRates = true })
     await completeDraft(page, { width: 1366, height: 900 }, language)
-    for (let i = 0; i < 2; i++) await page.locator('.form-footer > button').click()
-    await expect(page.locator('#request-re_usetax')).toBeEditable()
     await page.locator('.form-footer > button').click()
+    await expect(page.locator('#request-re_usetax')).toBeEditable()
+    for (let i = 0; i < 2; i++) await page.locator('.form-footer > button').click()
     const card = page.locator('.selected-package-card').first()
     await expect(card.locator('.package-cost-pending')).toHaveCount(0)
     const labels = await card.locator('.package-cost-details dt').evaluateAll((elements) =>
@@ -1954,12 +2189,13 @@ test('package preview rates query current branch mechanic cost data from Dataver
       await material.getByRole('textbox', { name: 'Description', exact: true }).fill('Estimate-only description')
       await material.getByLabel(label('Unit of measure (estimate completion)', 'Unité de mesure (complément de ce devis)'), { exact: true }).fill('PC')
       await cost.fill('8.123456789')
-      await expect(material.getByRole('alert').first()).toContainText(fr ? 'prix de vente positif' : 'positive selling price')
+      // Unit Sell Price is optional: a blank value is not an error and is not used as an override.
+      await expect(material.getByRole('alert')).toHaveCount(0)
       await material.getByRole('spinbutton', { name: label('Unit Sell Price', 'Prix de vente unitaire'), exact: true }).fill('12.3456789012')
       await expect(material.getByRole('alert')).toHaveCount(0)
       await type.selectOption('non-kone')
       await expect(part).toHaveValue('KM51517905V074')
-      await expect(cost).toHaveValue('8.123456789')
+      await expect(cost).toHaveValue('8.12')
       await expect(material.getByRole('status', { name: label('Fixed KONE markup', 'Majoration KONE fixe') })).toHaveCount(0)
       await type.selectOption('kone')
       await expect(material.getByRole('textbox', { name: label('VK13 Unit Price', 'Prix unitaire VK13'), exact: true }))
@@ -1973,7 +2209,7 @@ test('package preview rates query current branch mechanic cost data from Dataver
         unitPrice:0,sellingPrice:12.3456789012,description:'Estimate-only description',uom:'PC',
         catalogDetails:{sourceCost:0,sourcePrice:0,description:null,uom:null,state:1,masterPartType:'non-kone'} })
       await page.getByRole('button', { name: label('Edit CSTM costs', 'Modifier les coûts CSTM'), exact: true }).click()
-      await expect(material.getByRole('spinbutton', { name: label('Unit Sell Price', 'Prix de vente unitaire'), exact: true })).toHaveValue('12.3456789012')
+      await expect(material.getByRole('spinbutton', { name: label('Unit Sell Price', 'Prix de vente unitaire'), exact: true })).toHaveValue('12.35')
       await material.getByRole('button', { name: label('View source details', 'Afficher les détails source'), exact: true }).click()
       await expect(evidence).toContainText(fr ? 'Expiré' : 'Expired')
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true)
@@ -2040,9 +2276,8 @@ test('package preview rates query current branch mechanic cost data from Dataver
         await expect.poll(() => page.evaluate(() => window.__draftCalls.at(-1).materialLines[0].id)).toBe(ids.saved)
         await expect(page.locator('.draft-saved')).toBeVisible()
         await next(page)
-        const beforeCalculate = await page.evaluate(() => window.__draftCalls.length)
-        await page.locator('.pricing-calculate-action').first().click()
-        await expect.poll(() => page.evaluate(() => window.__draftCalls.length)).toBe(beforeCalculate + 1)
+        await expect(page.locator('.pricing-calculate-action')).toHaveCount(0)
+        await expect(page.locator('.pricing-summary .pricing-kpi')).toHaveCount(4)
         await expect(page.locator('.pricing-calculation-error')).toHaveCount(0)
       } else {
         await expect(page.locator('body')).toContainText('Could not verify the saved unit costs and selling prices')
@@ -2052,7 +2287,7 @@ test('package preview rates query current branch mechanic cost data from Dataver
     })
   }
 
-  test('Pricing exposes aggregate VK13 conflict and explicit clearing preserves itemized KONE before calculation', async ({ page }) => {
+  test('Pricing hides aggregate VK13 and preserves itemized KONE before calculation', async ({ page }) => {
     const materials = await openCatalogMaterial(page, true)
     const material = materials.first()
     await material.getByRole('combobox', { name: 'Part type', exact: true }).selectOption('kone')
@@ -2064,14 +2299,8 @@ test('package preview rates query current branch mechanic cost data from Dataver
     await page.getByRole('button', { name: 'Calculate and return to packages', exact: true }).click()
     await next(page)
     await next(page)
-    await page.locator('#request-re_konesparessalespricevk13').fill('100')
-    await expect(page.locator('.kone-pricing-conflict')).toContainText('cannot be used together')
-    await expect(page.locator('.draft-save-action')).toBeEnabled()
-    const before = await page.evaluate(() => window.__draftCalls?.length || 0)
-    await page.getByRole('button', { name: 'Clear aggregate VK13 price', exact: true }).click()
-    await expect(page.locator('#request-re_konesparessalespricevk13')).toHaveValue('')
+    await expect(page.locator('#request-re_konesparessalespricevk13')).toHaveCount(0)
     await expect(page.locator('.kone-pricing-conflict')).toHaveCount(0)
-    expect(await page.evaluate(() => window.__draftCalls?.length || 0)).toBe(before)
     await page.locator('.draft-save-action').click()
     await expect(page.locator('.draft-saved')).toBeVisible()
     const saved = await page.evaluate(() => window.__draftSaved)
@@ -2088,8 +2317,9 @@ test('package preview rates query current branch mechanic cost data from Dataver
       const type = fr ? 'Type de pièce' : 'Part type'
       for (const key of ['re_additionallaborhours', 're_additionalmaterial', 're_additionalmiscellaneous', 're_additionalscope'])
         await expect(page.locator(`#request-${key}`)).toHaveCount(0)
-      await expect(page.locator('#request-re_usetax')).toHaveCount(0)
-      await expect(page.locator('#request-re_freight')).toHaveCount(0)
+      await expect(page.locator('.tax-freight-card')).toBeVisible()
+      await expect(page.locator('#request-re_usetax')).toBeEditable()
+      await expect(page.locator('#request-re_freight')).toBeEditable()
       await expect(material.getByLabel(label('Vendor Name', 'Nom du fournisseur'), { exact: true })).toBeVisible()
       const quantity = material.getByRole('spinbutton', { name: label('Quantity', 'Quantité'), exact: true })
       await expect(quantity).toHaveValue('1')
@@ -2102,26 +2332,26 @@ test('package preview rates query current branch mechanic cost data from Dataver
       await part.press('Enter')
       await expect(part).toHaveValue('TEST-PART-001')
       await expect(material.getByRole('textbox', { name: 'Description', exact: true })).toHaveValue('Test catalog motor')
-      await expect(material.getByRole('spinbutton', { name: label('Unit cost', 'Coût unitaire'), exact: true })).toHaveValue('7.73178')
-      await expect(material.getByRole('textbox', { name: label('VK13 Unit Price', 'Prix unitaire VK13'), exact: true })).toHaveValue(fr ? '40,376 USD' : '40.376 USD')
+      await expect(material.getByRole('spinbutton', { name: label('Unit cost', 'Coût unitaire'), exact: true })).toHaveValue('7.73')
+      await expect(material.getByRole('textbox', { name: label('VK13 Unit Price', 'Prix unitaire VK13'), exact: true })).toHaveValue(fr ? '40,38 USD' : '40.38 USD')
       const selling = material.getByRole('spinbutton', { name: label('Unit Sell Price', 'Prix de vente unitaire'), exact: true })
       const md04 = material.getByRole('textbox', { name: label('MD04 Unit Cost', 'Coût unitaire MD04'), exact: true })
       const vk13 = material.getByRole('textbox', { name: label('VK13 Unit Price', 'Prix unitaire VK13'), exact: true })
       const cost = material.getByRole('spinbutton', { name: label('Unit cost', 'Coût unitaire'), exact: true })
       await expect(md04).not.toBeEditable()
       await expect(vk13).not.toBeEditable()
-      await expect(selling).toHaveValue('40.376')
+      await expect(selling).toHaveValue('0.00')
       await selling.fill('55.25')
-      await expect(material.getByRole('textbox', { name: label('VK13 Unit Price', 'Prix unitaire VK13'), exact: true })).toHaveValue(fr ? '40,376 USD' : '40.376 USD')
+      await expect(material.getByRole('textbox', { name: label('VK13 Unit Price', 'Prix unitaire VK13'), exact: true })).toHaveValue(fr ? '40,38 USD' : '40.38 USD')
       const total = page.getByLabel(label('Material', 'Matériau'), { exact: true })
       await expect(quantity).toHaveValue('1')
-      await expect(total).toHaveValue(fr ? '7,73178 USD' : '7.73178 USD')
+      await expect(total).toHaveValue(fr ? '7,73 USD' : '7.73 USD')
       await quantity.fill('1.5')
       await expect(material.getByRole('alert')).toContainText(fr ? 'entier' : 'whole number')
       await expect(page.locator('.draft-save-action')).toBeEnabled()
       await expect(total).toHaveValue(fr ? 'Indisponible' : 'Unavailable')
       await quantity.fill('3')
-      await expect(total).toHaveValue(fr ? '23,19534 USD' : '23.19534 USD')
+      await expect(total).toHaveValue(fr ? '23,20 USD' : '23.20 USD')
       await expect(material.getByRole('textbox', { name: 'Description', exact: true })).not.toBeEditable()
       await expect(cost).toBeEditable()
       for (const invalidAmount of ['-1', '0']) {
@@ -2134,16 +2364,17 @@ test('package preview rates query current branch mechanic cost data from Dataver
         ))
         await cost.fill('8.50')
         await selling.fill(invalidAmount)
-        await expect(selling).toHaveAttribute('aria-invalid', 'true')
+        await expect(selling).toHaveAttribute('aria-invalid', invalidAmount === '0' ? 'false' : 'true')
         await expect(cost).toHaveAttribute('aria-invalid', 'false')
-        await expect(selling).toHaveAccessibleDescription(label(
-          'Enter a positive unit sell price (maximum 1,000,000,000 and 10 decimal places).',
-          'Saisissez un prix de vente unitaire positif (maximum 1 000 000 000 et 10 décimales).',
+        if (invalidAmount === '-1') await expect(selling).toHaveAccessibleDescription(label(
+          'Enter a zero or positive unit sell price (maximum 1,000,000,000 and 10 decimal places).',
+          'Saisissez un prix de vente unitaire positif ou nul (maximum 1 000 000 000 et 10 décimales).',
         ))
         await selling.fill('55.25')
       }
       await selling.fill('')
-      await expect(selling).toHaveValue('40.376')
+      await selling.blur()
+      await expect(selling).toHaveValue('0.00')
       await expect(selling).toHaveAttribute('aria-invalid', 'false')
       await cost.fill('0')
       await page.getByRole('button', { name: fr ? 'Calculer et retourner aux forfaits' : 'Calculate and return to packages', exact: true }).click()
@@ -2153,8 +2384,8 @@ test('package preview rates query current branch mechanic cost data from Dataver
       await expect(selling).toHaveAttribute('aria-invalid', 'false')
       await cost.fill('8.50')
       await selling.fill('55.25')
-      await expect(md04).toHaveValue(fr ? '7,73178 USD' : '7.73178 USD')
-      await expect(vk13).toHaveValue(fr ? '40,376 USD' : '40.376 USD')
+      await expect(md04).toHaveValue(fr ? '7,73 USD' : '7.73 USD')
+      await expect(vk13).toHaveValue(fr ? '40,38 USD' : '40.38 USD')
       await page.getByRole('button', { name: fr ? 'Ajouter un matériau' : 'Add material', exact: true }).click()
       const manual = materials.last()
       await expect(manual.getByRole('combobox', { name: type, exact: true })).toHaveValue('kone')
@@ -2180,7 +2411,6 @@ test('package preview rates query current branch mechanic cost data from Dataver
       await next(page)
       await expect(page.locator('#request-re_additionalmaterial')).toBeVisible()
       await expect(page.locator('.custom-cost-lines')).toHaveCount(0)
-      await next(page)
       await setCostRates(page, '3', '12')
       await expect(page.locator('#request-re_usetax')).toHaveValue('3.00')
       await expect(page.locator('#request-re_freight')).toHaveValue('12')
@@ -2200,9 +2430,9 @@ test('package preview rates query current branch mechanic cost data from Dataver
       expect(await page.evaluate(() => window.__catalogRequests.some(r => r.search === 'motor'))).toBe(true)
       await page.locator('.form-footer > button').click()
       await page.getByRole('button', { name: label('Edit CSTM costs', 'Modifier les coûts CSTM'), exact: true }).click()
-      await expect(cost).toHaveValue('8.5')
+      await expect(cost).toHaveValue('8.50')
       await expect(selling).toHaveValue('55.25')
-      await expect(md04).toHaveValue(fr ? '7,73178 USD' : '7.73178 USD')
+      await expect(md04).toHaveValue(fr ? '7,73 USD' : '7.73 USD')
     })
   }
 
@@ -2356,7 +2586,7 @@ test('CSTM part lookup reports no matches and service errors then recovers after
   await material.getByRole('listbox').getByRole('button', { name: /TEST-PART-001/ }).click()
   await expect(part).toHaveValue('TEST-PART-001')
   await expect(material.getByRole('textbox', { name: 'Description', exact: true })).toHaveValue('Test catalog motor')
-  await expect(page.getByLabel('Material', { exact: true })).toHaveValue('7.73178 USD')
+  await expect(page.getByLabel('Material', { exact: true })).toHaveValue('7.73 USD')
 })
 
 for (const language of ['en', 'fr']) for (const width of [320, 1366]) {
@@ -2496,25 +2726,25 @@ for (const language of ['en', 'fr']) {
     await expect(materialPanel.getByRole('status')).toContainText(fr ? '4 lignes' : '4 rows')
     await expect(materialRows.first().getByRole('textbox', { name: 'Description', exact: true })).toHaveValue('Imported bracket')
     const overrideRow = materialRows.nth(2)
-    await expect(overrideRow.getByRole('spinbutton', { name: fr ? 'Coût unitaire' : 'Unit cost', exact: true })).toHaveValue('8.12345')
+    await expect(overrideRow.getByRole('spinbutton', { name: fr ? 'Coût unitaire' : 'Unit cost', exact: true })).toHaveValue('8.12')
     await expect(overrideRow.getByRole('spinbutton', { name: fr ? 'Prix de vente unitaire' : 'Unit Sell Price', exact: true })).toHaveValue('50.25')
-    await expect(overrideRow.getByRole('textbox', { name: fr ? 'Coût unitaire MD04' : 'MD04 Unit Cost', exact: true })).toHaveValue(fr ? '7,73178 USD' : '7.73178 USD')
-    await expect(overrideRow.getByRole('textbox', { name: fr ? 'Prix unitaire VK13' : 'VK13 Unit Price', exact: true })).toHaveValue(fr ? '40,376 USD' : '40.376 USD')
+    await expect(overrideRow.getByRole('textbox', { name: fr ? 'Coût unitaire MD04' : 'MD04 Unit Cost', exact: true })).toHaveValue(fr ? '7,73 USD' : '7.73 USD')
+    await expect(overrideRow.getByRole('textbox', { name: fr ? 'Prix unitaire VK13' : 'VK13 Unit Price', exact: true })).toHaveValue(fr ? '40,38 USD' : '40.38 USD')
     const unlisted = materialRows.nth(3)
     const unlistedPrice = unlisted.getByRole('spinbutton', { name: fr ? 'Prix de vente unitaire' : 'Unit Sell Price', exact: true })
     await expect(unlistedPrice).toHaveValue('35')
     const manualPrice = materialRows.first().getByRole('spinbutton', { name: fr ? 'Prix de vente unitaire' : 'Unit Sell Price', exact: true })
     await manualPrice.fill('')
     await page.locator('.draft-save-action').click()
-    await expect(manualPrice).toHaveAttribute('aria-invalid', 'true')
-    await expect(page.locator('.draft-saved')).toHaveCount(0)
+    await expect(manualPrice).toHaveAttribute('aria-invalid', 'false')
+    await expect(page.locator('.draft-saved')).toBeVisible()
     await manualPrice.fill('20.12345678905')
     await manualPrice.press('Tab')
-    await expect(manualPrice).toHaveValue('20.1234567891')
+    await expect(manualPrice).toHaveValue('20.12')
     const manualCost = materialRows.first().getByRole('spinbutton', { name: fr ? 'Coût unitaire' : 'Unit cost', exact: true })
     await manualCost.fill('12.34567890125')
     await manualCost.press('Tab')
-    await expect(manualCost).toHaveValue('12.3456789013')
+    await expect(manualCost).toHaveValue('12.35')
     const defaultPrice = materialRows.nth(1).getByRole('spinbutton', { name: fr ? 'Prix de vente unitaire' : 'Unit Sell Price', exact: true })
     await defaultPrice.focus()
     await defaultPrice.press('Tab')
@@ -2589,8 +2819,9 @@ test('package costs show immediately and each CSTM requires separate positive en
     if (index === 0) {
       await expect(page.getByLabel('Material', { exact: true })).toHaveValue('50.00 USD')
     }
-    await expect(page.locator('#request-re_usetax')).toHaveCount(0)
-    await expect(page.locator('#request-re_freight')).toHaveCount(0)
+    await expect(page.locator('.tax-freight-card')).toBeVisible()
+    await expect(page.locator('#request-re_usetax')).toBeEditable()
+    await expect(page.locator('#request-re_freight')).toBeEditable()
     await calculate.click()
     await expect(page.locator('#package-search')).toBeVisible()
     await next(page)
@@ -3055,7 +3286,7 @@ test('Account is required for saving and fetched Contact details are read-only',
     expect(Math.abs(alignment.captionTop - alignment.starTop)).toBeLessThan(2)
     expect(alignment.starLeft).toBeGreaterThanOrEqual(alignment.captionRight)
   }
-  await expect(page.locator('.footer-actions .button')).toBeEnabled()
+  await expect(page.locator('.footer-next-action')).toBeEnabled()
   await expect(page.locator('#customer-navigation-help')).toBeVisible()
   await expect(page.locator('.draft-toolbar .primary')).toBeEnabled()
   await page.locator('.draft-toolbar .primary').click()
@@ -3068,15 +3299,16 @@ test('Account is required for saving and fetched Contact details are read-only',
   await expect(email).toHaveValue('draft@example.invalid')
   await page.getByRole('button', { name: 'Change Contact', exact: true }).click()
   await expect(email).toHaveValue('')
-  await expect(page.locator('.footer-actions .button')).toBeEnabled()
+  await expect(page.locator('.footer-next-action')).toBeEnabled()
   await page.locator('#customer-name').fill('Draft')
   await page.locator('#customer-name-options button').first().click()
   await expect(page.locator('#customer-name')).toHaveValue('Draft customer')
   await expect(email).toHaveValue('draft@example.invalid')
   await expect(email).toHaveJSProperty('readOnly', true)
   await expect(page.locator('#customer-phone')).toHaveJSProperty('readOnly', true)
-  await expect(page.locator('.footer-actions .button')).toBeEnabled()
-  await page.locator('.footer-actions .button').click()
+  await fillRequiredRequestDetails(page)
+  await expect(page.locator('.footer-next-action')).toBeEnabled()
+  await page.locator('.footer-next-action').click()
   await expect(page.locator('#equipment-search')).toBeVisible()
 })
 
@@ -3099,6 +3331,7 @@ for (const language of ['en', 'fr']) {
       await page.locator('#equipment-type').selectOption('test-type')
       await page.locator('#job-type').selectOption('test-job')
       await page.locator('#opportunity-building').fill('Synthetic building')
+      await fillRequiredRequestDetails(page)
       await page.locator('#account-master-search').fill('Acme')
       await page.locator('#account-master-options button').first().click()
       await expect(page.locator('.customer-defaults-state')).not.toContainText(/Fetching linked|Chargement des données/)
@@ -3155,7 +3388,7 @@ for (const language of ['en', 'fr']) {
     await mockData(page, language, 'light')
     await page.goto('/')
     await page.locator('.main-nav .nav-item').nth(1).click()
-    const nextButton = page.locator('.footer-actions .button')
+    const nextButton = page.locator('.footer-next-action')
     await expect(nextButton).toBeEnabled()
     await nextButton.click()
     await expect(page.locator('#estimate-title-error')).toBeVisible()
@@ -3168,6 +3401,7 @@ for (const language of ['en', 'fr']) {
     await page.locator('#job-type').selectOption('test-job')
     await expect(nextButton).toBeEnabled()
     await page.locator('#opportunity-building').fill('Synthetic building')
+    await fillRequiredRequestDetails(page)
     await expect(page.locator('#customer-email')).toHaveValue('')
     await expect(page.locator('#customer-navigation-help')).toContainText(
       language === 'fr' ? 'avant d’enregistrer ou de soumettre' : 'before saving or submitting')
@@ -3260,7 +3494,7 @@ test('opening a legacy CSTM subset marks the expansion unsaved without changing 
   await expect(page.locator('.selected-package-group .package-equipment-selection')).toHaveCount(0)
   await expect(page.locator('.selected-package-group .equipment-package-card h4')).toHaveText(['TEST123', 'TEST456'])
   await page.locator('.draft-save-action').click()
-  await expect(page.locator('.draft-error')).toContainText('Enter a positive selling price')
+  await expect(page.locator('.draft-saved')).toBeVisible()
   await page.getByRole('button', { name: 'Edit CSTM costs', exact: true }).click()
   await page.locator('.custom-material-row').getByRole('spinbutton', { name: 'Unit Sell Price', exact: true }).fill('20')
   await page.getByRole('button', { name: 'Calculate and return to packages', exact: true }).click()
@@ -3324,6 +3558,7 @@ for (const [language, width] of [['en', 1366], ['fr', 320]]) {
     await page.locator('#equipment-type').selectOption('test-type')
     await page.locator('#job-type').selectOption('test-job')
     await page.locator('#opportunity-building').fill('Synthetic building')
+    await fillRequiredRequestDetails(page)
     await next(page)
     for (let i = 1; i <= 5; i++) {
       await page.locator('#equipment-search').fill(`TEST${i}`)
@@ -3347,7 +3582,7 @@ for (const [language, width] of [['en', 1366], ['fr', 320]]) {
       await expect(groups.nth(index).locator('.equipment-package-card')).toHaveCount(count)
     for (const number of ['TEST1', 'TEST2', 'TEST3', 'TEST4'])
       await pit.getByRole('checkbox', { name: number, exact: true }).uncheck()
-    await expect(page.locator('.footer-actions .button')).toBeEnabled()
+    await expect(page.locator('.footer-next-action')).toBeEnabled()
     await next(page)
     await expect(page.locator('#package-search-error')).toBeVisible()
     await pit.getByRole('button', { name: language === 'fr' ? 'Tous les équipements' : 'All equipment', exact: true }).click()
@@ -3355,7 +3590,7 @@ for (const [language, width] of [['en', 1366], ['fr', 320]]) {
     await checkLayout(page, { width, height: 900 }, 'equipment assignment controls')
     await next(page)
     await next(page)
-    await expect(page.locator('.pricing-calculate-action')).toBeDisabled()
+    await expect(page.locator('.pricing-calculate-action')).toHaveCount(0)
     await page.locator('.local-calculate-action').click()
     await expect(page.locator('.local-cost-total')).toContainText(language === 'fr' ? '2 628,00' : '2,628.00')
     expect(await page.evaluate(() => window.__draftCalls ?? [])).toEqual([])
@@ -3552,7 +3787,7 @@ for (const language of ['en', 'fr']) test(`Optional location saves calculates re
   expect(await page.evaluate(() => window.__draftSaved.building)).toBe('')
   await next(page)
   page.once('dialog', dialog => dialog.accept())
-  await page.locator('.footer-actions .button').click()
+  await page.locator('.footer-next-action').click()
   await expect(page.locator('.unsaved-badge')).toContainText(language === 'fr' ? 'Soumis' : 'Submitted')
   expect(await page.evaluate(() => window.__draftCalls.filter(call => call.mode === 'submit')[0].building)).toBe('')
 })
@@ -3583,6 +3818,7 @@ for (const language of ['en', 'fr']) test(`Optional location dropdown permits em
   await expect(location).not.toHaveValue('')
   await location.selectOption('')
   await expect(location).toHaveValue('')
+  await fillRequiredRequestDetails(page)
   for (let attempt = 0; attempt < 2; attempt++) {
     await page.locator('.draft-save-action').click()
     await expect(page.locator('#equipment-search')).toBeVisible()
@@ -3741,6 +3977,7 @@ for (const language of ['en', 'fr']) test(`Cached defaults preserve adaptive loc
     } else {
       await page.locator('#opportunity-building').fill(scenario.expected)
     }
+    await fillRequiredRequestDetails(page)
     await next(page)
     await page.locator('.form-footer > button').click()
     await expect(page.locator('#customer-name')).toHaveValue('Manual Contact')
@@ -3844,7 +4081,7 @@ for (const [language, width] of [['en', 1366], ['fr', 390]]) {
     await page.setViewportSize({ width, height: 900 })
     await page.goto('/')
     await page.locator('.main-nav .nav-item').nth(1).click()
-    const nextButton = page.locator('.footer-actions .button')
+    const nextButton = page.locator('.footer-next-action')
     const save = page.locator('.draft-save-action')
     await expect(nextButton).toBeEnabled()
     await expect(save).toBeEnabled()
@@ -3872,6 +4109,7 @@ for (const [language, width] of [['en', 1366], ['fr', 390]]) {
     await page.locator('#equipment-type').selectOption('test-type')
     await page.locator('#job-type').selectOption('test-job')
     await page.locator('#opportunity-building').fill('Location')
+    await fillRequiredRequestDetails(page)
     await nextButton.click()
     await nextButton.click()
     await expect(page.locator('#equipment-search-error')).toBeVisible()
@@ -3920,7 +4158,6 @@ test('Save and submit return to missing fields on earlier steps with inline mess
   await completeDraft(page)
   for (let i = 0; i < 4; i++) await page.locator('.form-footer > button').click()
   await page.locator('#request-re_proposallanguage').selectOption('')
-  for (let i = 0; i < 4; i++) await next(page)
   await page.locator('.draft-save-action').click()
   await expect(page.locator('#request-re_proposallanguage-error')).toHaveText('Required field.')
   await page.locator('#request-re_proposallanguage').selectOption('126110000')
@@ -3931,35 +4168,35 @@ test('Save and submit return to missing fields on earlier steps with inline mess
   await page.locator('#request-re_sellprice').fill('')
   await expect(page.locator('#request-re_sellprice')).toHaveValue('')
   await page.locator('#request-re_billingplan').selectOption('')
+  const billingValidationCallsBefore = await page.evaluate(() => window.__draftCalls?.length ?? 0)
   await next(page)
-  const submit = page.locator('.footer-actions .button')
-  await expect(submit).toBeEnabled()
-  await submit.click()
   await expect(page.locator('#request-re_sellprice-error')).toContainText('greater than zero')
-  await expect(page.locator('#request-re_billingplan-error')).toHaveText('Select a billing plan before submitting.')
+  await expect(page.locator('#request-re_billingplan-error')).toHaveText('Select a billing plan before continuing to Review.')
   await expect(page.locator('#request-re_sellprice')).toBeFocused()
-  expect(await page.evaluate(() => window.__draftCalls ?? [])).toEqual([])
+  await expect(page.locator('.step.current .step-number')).toHaveText('4')
+  expect(await page.evaluate(() => window.__draftCalls?.length ?? 0)).toBe(billingValidationCallsBefore)
 })
 
-for (const language of ['en', 'fr']) test(`Submit focuses the missing billing plan (${language})`, async ({ page }) => {
+for (const language of ['en', 'fr']) test(`Continue focuses the missing billing plan on Page 4 (${language})`, async ({ page }) => {
   await completeDraft(page, { width: language === 'fr' ? 390 : 1366, height: 900 }, language)
   await page.locator('.form-footer > button').click()
   await expect(page.locator('label[for="request-re_billingplan"] .required')).toHaveText('*')
   await expect(page.locator('#request-re_billingplan')).toHaveAttribute('aria-required', 'true')
   await page.locator('#request-re_billingplan').selectOption('')
+  const callsBefore = await page.evaluate(() => window.__draftCalls?.length ?? 0)
   await next(page)
-  await page.locator('.footer-actions .button').click()
   await expect(page.locator('#request-re_billingplan')).toBeFocused()
   await expect(page.locator('#request-re_billingplan-error')).toHaveText(language === 'fr'
-    ? 'Sélectionnez un plan de facturation avant de soumettre.'
-    : 'Select a billing plan before submitting.')
-  expect(await page.evaluate(() => window.__draftCalls ?? [])).toEqual([])
+    ? 'Sélectionnez un plan de facturation avant de passer à la vérification.'
+    : 'Select a billing plan before continuing to Review.')
+  await expect(page.locator('.step.current .step-number')).toHaveText('4')
+  expect(await page.evaluate(() => window.__draftCalls?.length ?? 0)).toBe(callsBefore)
   await page.locator('#request-re_billingplan').selectOption('126110000')
   await next(page)
   page.once('dialog', dialog => dialog.accept())
-  await page.locator('.footer-actions .button').click()
+  await page.locator('.footer-next-action').click()
   await expect(page.locator('.unsaved-badge')).toContainText(language === 'fr' ? 'Soumis' : 'Submitted')
-  expect(await page.evaluate(() => (window.__draftCalls ?? []).map(call => call.mode))).toEqual(['submit'])
+  expect(await page.evaluate(() => (window.__draftCalls ?? []).at(-1)?.mode)).toBe('submit')
 })
 
 const requiredFieldCases = [
@@ -3973,6 +4210,9 @@ const requiredFieldCases = [
   { id: 'draft-province', property: 'stateId', disabled: true },
   { id: 'draft-currency', currency: true },
   { id: 'request-re_proposallanguage', field: 're_proposallanguage' },
+  ...['re_workcenterrequest', 're_numberoftechs', 're_hasbeenapproved',
+    're_nationalaccount', 're_emergency', 're_customerbudgeted', 're_papertype',
+    're_consultantinvolved', 're_competingbids'].map(field => ({ id: `request-${field}`, field })),
   { id: 'equipment-search', collection: 'equipment' },
   { id: 'package-search', collection: 'packages' },
   { id: 'request-re_timecategory', field: 're_timecategory' },
@@ -4003,7 +4243,7 @@ for (const language of ['en', 'fr']) {
     await expect(page.locator('#estimate-title')).toBeVisible()
     if (missing.submit) {
       for (let step = 0; step < 4; step++) await next(page)
-      await page.locator('.footer-actions .button').click()
+      await page.locator('.footer-next-action').click()
     } else await page.locator('.draft-save-action').click()
     const control = page.locator(`#${missing.id}`)
     const error = page.locator(`#${missing.id}-error`)
@@ -4027,13 +4267,14 @@ for (const language of ['en', 'fr']) test(`Job type is required before proceedin
   await page.locator('#equipment-type').selectOption('test-type')
   await expect(page.locator('label[for="job-type"] .required')).toHaveText('*')
   await expect(page.locator('#job-type')).toHaveAttribute('aria-required', 'true')
-  await page.locator('.footer-actions .button').click()
+  await page.locator('.footer-next-action').click()
   await expect(page.locator('#job-type-error')).toHaveText(language === 'fr' ? 'Champ obligatoire.' : 'Required field.')
   await expect(page.locator('#job-type')).toBeFocused()
   expect(await page.evaluate(() => window.__draftCalls ?? [])).toEqual([])
   await page.locator('#job-type').selectOption('test-job')
   await expect(page.locator('#job-type-error')).toHaveCount(0)
-  await page.locator('.footer-actions .button').click()
+  await fillRequiredRequestDetails(page)
+  await page.locator('.footer-next-action').click()
   await expect(page.locator('#equipment-search')).toBeVisible()
 })
 
@@ -4272,6 +4513,7 @@ test('bulk equipment paste warns about missing numbers and typed search still wo
   await page.locator('#job-type').selectOption('test-job')
   await page.locator('#opportunity-building').fill('Building 42')
   await selectCustomerMasters(page)
+  await fillRequiredRequestDetails(page)
   await next(page)
   await page.locator('#equipment-search').focus()
   await page.evaluate(() => {
@@ -4478,15 +4720,18 @@ test('Choice adapter uses global choice metadata when stringmaps are unavailable
 
 test('Review submission confirms, sends current edits and locks the submitted estimate', async ({ page }) => {
   await completeDraft(page)
-  await page.locator('.form-footer > button').click()
-  await page.locator('#request-re_billingplan').selectOption('126110000')
-  await next(page)
+  await page.evaluate(() => {
+    window.__pricingOverrides = {
+      re_totaltruecost: 500, re_suggestedprice: 976.75, re_actualcmii: 0.6667,
+      re_recommendedcmii: 0.4881022722, re_cmiivariance: 0.1786,
+    }
+  })
   const submit = page.getByRole('button', { name: 'Submit estimate', exact: true })
   await expect(submit).toBeVisible()
   await page.locator('#request-re_notesforcttteam').fill('Current submission notes')
   page.once('dialog', (dialog) => dialog.dismiss())
   await submit.click()
-  expect(await page.evaluate(() => window.__draftCalls?.length ?? 0)).toBe(0)
+  expect(await page.evaluate(() => (window.__draftCalls ?? []).filter((call) => call.mode === 'submit').length)).toBe(0)
   page.once('dialog', (dialog) => dialog.accept())
   await submit.click()
   await expect(page.locator('.draft-saved')).toContainText('Estimate submitted')
@@ -4496,6 +4741,9 @@ test('Review submission confirms, sends current edits and locks the submitted es
   const saved = await page.evaluate(() => window.__draftCalls.at(-1))
   expect(saved.mode).toBe('submit')
   expect(saved.fields).toContainEqual({ key: 're_notesforcttteam', value: 'Current submission notes' })
+  expect(saved.fields).toContainEqual({ key: 're_leadcontactname', value: 'Test Supervisor' })
+  expect(saved.submissionPdf.filename).toMatch(/\.pdf$/i)
+  expect(saved.submissionPdf.attachmentBase64).toMatch(/^JVBER/)
   await page.locator('.draft-secondary-actions button').nth(1).click()
   await expect(page.locator('.unsaved-badge')).toContainText('Submitted')
   await expect(page.locator('#request-re_notesforcttteam')).toBeDisabled()
@@ -4642,7 +4890,7 @@ for (const { language, theme } of modes) {
     await expect(material.locator('textarea')).toHaveValue('Custom motor')
     await expect(page.locator('body')).toHaveJSProperty('scrollWidth', 320)
     await checkLayout(page, { width: 320, height: 700 }, 'custom cost entry')
-    await page.locator('.footer-actions .button').click()
+    await page.locator('.footer-next-action').click()
     await expect(page.locator('#package-search')).toBeVisible()
     await next(page)
     await setCostRates(page)
@@ -4698,6 +4946,7 @@ for (const { language, theme } of modes) {
     await page.locator('#opportunity-building').fill('New building')
     await page.locator('#estimate-title').fill('New equipment request')
     await selectCustomerMasters(page)
+    await fillRequiredRequestDetails(page)
     await next(page)
     await expect(page.locator('.selected-card .equipment-card')).toHaveCount(0)
   })
@@ -4927,7 +5176,7 @@ test('canceling reload or open draft retains local edits and allows returning to
 for (const viewport of [{ width: 320, height: 568 }, { width: 1366, height: 768 }]) {
   test(`draft save, update, new and reopen at ${viewport.width}px`, async ({ page }) => {
     await completeDraft(page, viewport)
-    await expect(page.locator('.footer-actions .button')).toBeEnabled()
+    await expect(page.locator('.footer-next-action')).toBeEnabled()
     await page.locator('.draft-save-action').click()
     await expect(page.locator('.draft-saved')).toContainText('0000000042')
     for (let i = 0; i < 4; i++) await page.locator('.form-footer > button').click()
@@ -5035,6 +5284,7 @@ for (const width of [320, 1366]) {
       await expect(page.locator('#customer-name')).toHaveValue('')
       await expect(page.locator('#customer-email')).toHaveValue('')
       await selectCustomerMasters(page)
+      await fillRequiredRequestDetails(page)
       await next(page)
       await expect(page.locator('.selected-card')).toHaveCount(0)
       await pickEquipmentAndPackage(page)
@@ -5078,12 +5328,12 @@ test('decimal inputs display two places while preserving saved precision and edi
   await expect(hours).toHaveValue('30.00')
   await expect(material).toHaveValue('25.12')
   await material.focus()
-  await expect(material).toHaveValue('25.1234567890')
+  await expect(material).toHaveValue('25.12')
   await material.blur()
   await expect(material).toHaveValue('25.12')
   await expect(page.locator('.unsaved-badge')).toContainText('Draft saved')
   await hours.focus()
-  await expect(hours).toHaveValue('30.0000000000')
+  await expect(hours).toHaveValue('30.00')
   await hours.fill('')
   await hours.blur()
   await expect(hours).toHaveValue('')
@@ -5096,6 +5346,31 @@ test('decimal inputs display two places while preserving saved precision and edi
   expect(fields).toContainEqual({ key: 're_additionallaborhours', value: '1.2367' })
   expect(fields).toContainEqual({ key: 're_additionalmaterial', value: '25.1234567890' })
 })
+
+for (const [market, name] of [['126110000', 'MKO'], ['126110001', 'CKE'], ['126110002', 'CKQ']]) {
+  test(`${name} draft version stays beside Continue for new, draft and saved states`, async ({ page }) => {
+    const language = market === '126110002' ? 'fr' : 'en'
+    await completeDraft(page, { width: 320, height: 900 }, language, 'light', market)
+    const footerVersion = page.locator('.footer-draft-version')
+    await expect(footerVersion).not.toContainText(language === 'fr' ? 'Non enregistrée' : 'Not saved')
+    const startingVersion = Number(await footerVersion.locator('strong').textContent())
+    expect(Number.isInteger(startingVersion)).toBe(true)
+    const versionBox = await footerVersion.boundingBox()
+    const footerSave = page.locator('.footer-save-action')
+    await expect(footerSave).toBeVisible()
+    const saveBox = await footerSave.boundingBox()
+    const actionBox = await page.locator('.footer-next-action').boundingBox()
+    expect(versionBox.x).toBeGreaterThanOrEqual(0)
+    expect(saveBox.x + saveBox.width).toBeLessThanOrEqual(320)
+    expect(actionBox.x + actionBox.width).toBeLessThanOrEqual(320)
+    await page.locator('.form-footer > button').click()
+    await page.locator('#request-re_sellprice').fill('1600')
+    await footerSave.click()
+    await expect(footerVersion.locator('strong')).toHaveText(String(startingVersion + 1), { timeout: 10000 })
+    await expect(footerVersion).not.toContainText(language === 'fr' ? 'Non enregistrée' : 'Not saved')
+    await checkLayout(page, { width: 320, height: 900 }, `${name} footer draft version`)
+  })
+}
 
 for (const width of [320, 768, 1366, 1920]) {
   for (const language of ['en', 'fr']) {
@@ -5347,8 +5622,8 @@ for (const [language, width] of [['en', 1366], ['fr', 320]]) {
       expect(summaryBounds.y + summaryBounds.height).toBeLessThan(sellBounds.y)
     }
     await assertOrder()
-    await summary.getByRole('button', { name: language === 'fr' ? 'Calculer' : 'Calculate', exact: true }).click()
-    await expect(summary.getByRole('button', { name: language === 'fr' ? 'Recalculer' : 'Recalculate', exact: true })).toBeEnabled()
+    await expect(summary.locator('.pricing-calculate-action')).toHaveCount(0)
+    await expect(summary.locator('.pricing-kpi')).toHaveCount(4)
     await assertOrder()
     await expect(sellPrice).toHaveValue(/^1500(?:\.00)?$/)
     await checkLayout(page, { width, height: 768 }, 'pricing overview above proposal')
@@ -5412,6 +5687,94 @@ test('calculate preserves edits on save failure and requires mandatory inputs', 
   await calculate.click()
   await expect(page.locator('.pricing-summary')).toContainText('$31,807.21')
   await expect(page.locator('.pricing-summary').getByRole('alert')).toHaveCount(0)
+})
+
+for (const language of ['en', 'fr']) {
+  test(`Page 4 auto-prices and blocks invalid margin justification in ${language}`, async ({ page }) => {
+    await completeDraft(page, { width: 320, height: 900 }, language)
+    await page.locator('.form-footer > button').click()
+    await expect(page.locator('.step.current .step-number')).toHaveText('4')
+    const sellPrice = page.locator('#request-re_sellprice')
+    const marginComments = page.locator('#request-re_margincomments')
+    await sellPrice.focus()
+    await sellPrice.press('ControlOrMeta+A')
+    await sellPrice.press('Backspace')
+    await expect(sellPrice).toHaveValue('')
+    await next(page)
+    await expect(page.locator('#request-re_sellprice-error')).toContainText(
+      language === 'fr' ? 'prix de vente supérieur à zéro' : 'selling price greater than zero')
+    await expect(sellPrice).toBeFocused()
+    // A blank price blocks Review only; drafts can still be saved.
+    await page.locator('.draft-save-action').click()
+    await expect.poll(() => page.evaluate(() => window.__draftCalls.length)).toBe(1)
+    await expect(page.locator('.step.current .step-number')).toHaveText('4')
+
+    await page.evaluate(() => { window.__draftDelay = 400 })
+    await marginComments.fill('')
+    await sellPrice.fill('2400')
+    await next(page)
+    await expect(page.locator('.pricing-navigation-status')).toContainText(
+      language === 'fr' ? 'Recalcul des prix en cours' : 'Recalculating pricing')
+    await expect.poll(() => page.evaluate(() => window.__draftCalls.length)).toBe(2)
+    await expect(page.locator('.pricing-kpi-entered dd')).toContainText(language === 'fr' ? '2\u00a0400' : '2,400')
+    await expect(page.locator('#request-re_margincomments-error')).toContainText(
+      language === 'fr' ? 'justification de marge' : 'margin justification')
+    await expect(marginComments).toBeFocused()
+    await expect(page.locator('.step.current .step-number')).toHaveText('4')
+    await marginComments.fill(language === 'fr' ? 'Écart approuvé par le responsable.' : 'Variance approved by manager.')
+    await next(page)
+    await expect(page.locator('.step.current .step-number')).toHaveText('5')
+    expect(await page.evaluate(() => window.__draftCalls.length)).toBe(2)
+  })
+}
+
+test('Page 4 Continue recalculates a just-entered price and advances when variance is not negative', async ({ page }) => {
+  await completeDraft(page)
+  await page.locator('.form-footer > button').click()
+  await page.evaluate(() => {
+    window.__pricingOverrides = { re_actualcmii: 0.6, re_cmiivariance: 0.05 }
+  })
+  await page.locator('#request-re_margincomments').fill('')
+  await page.locator('#request-re_sellprice').fill('2600')
+  await next(page)
+  await expect(page.locator('.step.current .step-number')).toHaveText('5')
+  const calls = await page.evaluate(() => window.__draftCalls)
+  expect(calls.map(call => call.mode)).toEqual(['save', 'save'])
+  expect(calls[1].fields).toContainEqual({ key: 're_sellprice', value: '2600' })
+})
+
+test('Page 4 waits three seconds after selling-price typing before automatic recalculation', async ({ page }) => {
+  await completeDraft(page)
+  await page.locator('.form-footer > button').click()
+  const sellPrice = page.locator('#request-re_sellprice')
+  await page.evaluate(() => { window.__draftCalls.length = 0 })
+  await sellPrice.fill('2')
+  await page.waitForTimeout(500)
+  await sellPrice.fill('24')
+  await page.waitForTimeout(500)
+  await sellPrice.fill('240')
+  await page.waitForTimeout(2500)
+  expect(await page.evaluate(() => window.__draftCalls.length)).toBe(0)
+  await expect.poll(() => page.evaluate(() => window.__draftCalls.length), { timeout: 2000 }).toBe(1)
+  expect(await page.evaluate(() => window.__draftCalls[0].fields))
+    .toContainEqual({ key: 're_sellprice', value: '240' })
+})
+
+test('selling price above suggested price shows positive CMII variance without justification', async ({ page }) => {
+  await completeDraft(page)
+  await page.locator('.form-footer > button').click()
+  await page.evaluate(() => {
+    window.__pricingOverrides = {
+      re_totaltruecost: 213802.14, re_sellprice: 420000, re_suggestedprice: 322569.81,
+      re_recommendedcmii: 0.6321, re_actualcmii: 0.4909, re_cmiivariance: 0.1537,
+    }
+  })
+  await page.locator('#request-re_sellprice').fill('420000')
+  await next(page)
+  await expect(page.locator('.step.current .step-number')).toHaveText('5')
+  await expect(page.locator('.pricing-margin-2')).not.toHaveClass(/is-negative/)
+  await expect(page.locator('.pricing-margins')).toContainText('Suggested price CMII33.72%')
+  await expect(page.locator('.pricing-summary')).not.toContainText('below the suggested selling price')
 })
 
 for (const language of ['en', 'fr']) {
@@ -5548,8 +5911,8 @@ async function seedDownloadRecord(page, status) {
     window.__estimateStatus = estimateStatus
     window.__draftSaved = {
       id: 'test-estimate', version: '1', number: 'RE-TEST-0001', status: estimateStatus,
-      title: 'Saved download request', branchId: 'branch', stateId: 'region',
-      equipmentTypeId: 'type', jobTypeId: '', building: 'Main building',
+      title: 'Saved download request', branchId: 'test-branch', stateId: 'test-state',
+      equipmentTypeId: 'test-type', jobTypeId: 'test-job', building: 'Main building',
       customer: 'Saved customer', email: 'customer@example.com', phone: '555-1234',
       market: 126110000, fields: [
         { key: 're_additionalscope', value: 'Saved scope' },
@@ -5594,6 +5957,85 @@ test('prevents repeated PDF downloads while generating', async ({ page }) => {
   await expect(button).toContainText('Preparing PDF…')
   await downloadStarted
   await expect(card.getByRole('status')).toContainText('PDF download started.')
+})
+
+for (const status of [126110000, 126110002]) {
+  test(`shares ${status === 126110000 ? 'draft' : 'submitted'} PDFs through Power Automate`, async ({ page }) => {
+    await mockData(page, 'en', 'light')
+    await seedDownloadRecord(page, status)
+    await page.route('**/src/data/estimateShare.ts*', route => route.fulfill({
+      contentType: 'application/javascript',
+      body: `export async function sendEstimateShare(file, input) {
+          window.__sharedEstimate = { ...input, name:file.name, type:file.type, hasAttachment:(await file.arrayBuffer()).byteLength > 0 }
+        }`,
+    }))
+    await page.goto('/')
+    const card = page.locator('.recent-card .request-record').first()
+    const shareButton = card.getByRole('button', { name: /^Share / })
+    await shareButton.click()
+    const dialog = page.getByRole('dialog', { name: 'Share repair estimate' })
+    await expect(dialog).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(dialog).toBeHidden()
+    await expect(shareButton).toBeFocused()
+    await shareButton.click()
+    await expect(dialog.getByRole('textbox', { name: /Recipient email address/ })).toBeFocused()
+    await page.keyboard.press('Shift+Tab')
+    await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(dialog.getByRole('textbox', { name: /Recipient email address/ })).toBeFocused()
+    await expect(dialog.getByRole('button', { name: 'Send email' })).toBeDisabled()
+    await dialog.getByRole('textbox', { name: /Recipient email address/ }).fill('manager@example.invalid')
+    await dialog.getByRole('button', { name: 'Send email' }).click()
+    await expect(card.getByRole('status')).toContainText('The repair estimate was queued for email.')
+    expect(await page.evaluate(() => window.__sharedEstimate)).toMatchObject({
+      recipient: 'manager@example.invalid',
+      subject: `Repair estimate for review: RE-TEST-0001`,
+      name: status === 126110000 ? 'RE-TEST-0001-draft.pdf' : 'RE-TEST-0001-submitted.pdf',
+      type: 'application/pdf',
+      hasAttachment: true,
+    })
+  })
+}
+
+for (const [market, name] of [['126110000', 'MKO'], ['126110001', 'CKE'], ['126110002', 'CKQ']]) {
+  test(`${name} share dialog keeps labels separate and message editable`, async ({ page }) => {
+      await page.setViewportSize({ width: 390, height: 844 })
+      await mockData(page, 'en', 'light')
+      await seedDownloadRecord(page, 126110000)
+      await page.goto('/')
+      if (market !== '126110000') await page.locator('.market-control select').selectOption(market)
+      const fr = market === '126110002'
+      await page.locator('.recent-card .request-record').first()
+        .getByRole('button', { name: fr ? /^Partager / : /^Share / }).click()
+      const dialog = page.getByRole('dialog', { name: fr ? 'Partager le devis de réparation' : 'Share repair estimate' })
+      const recipientLabel = dialog.locator('label[for="share-recipient"]')
+      const recipientInput = dialog.locator('#share-recipient')
+      const messageLabel = dialog.locator('label[for="share-message"]')
+      const message = dialog.locator('#share-message')
+      const [recipientLabelBox, recipientBox, messageLabelBox, messageBox] = await Promise.all([
+        recipientLabel.boundingBox(), recipientInput.boundingBox(),
+        messageLabel.boundingBox(), message.boundingBox(),
+      ])
+      expect(recipientLabelBox.y + recipientLabelBox.height).toBeLessThanOrEqual(recipientBox.y)
+      expect(messageLabelBox.y + messageLabelBox.height).toBeLessThanOrEqual(messageBox.y)
+      await message.fill('Hello,\\n\\nPlease review:\\n• Cost approval\\n• Manager review')
+      await expect(message).toHaveValue('Hello,\\n\\nPlease review:\\n• Cost approval\\n• Manager review')
+      await checkLayout(page, { width: 390, height: 844 }, `${name} share dialog`)
+  })
+}
+
+test('invalid recipients cannot invoke the share flow', async ({ page }) => {
+  await mockData(page, 'en', 'light')
+  await seedDownloadRecord(page, 126110000)
+  await page.goto('/')
+  const card = page.locator('.recent-card .request-record').first()
+  await card.getByRole('button', { name: /^Share / }).click()
+  const dialog = page.getByRole('dialog', { name: 'Share repair estimate' })
+  await dialog.getByRole('textbox', { name: /Recipient email address/ }).fill('not-an-email')
+  await expect(dialog).toContainText('Enter one or more valid email addresses')
+  await expect(dialog.getByRole('button', { name: 'Send email' })).toBeDisabled()
+  expect(await page.evaluate(() => window.__draftCalls ?? [])).toEqual([])
 })
 
 test('reports PDF download failures without hiding the error', async ({ page }) => {

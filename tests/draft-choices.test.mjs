@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { choiceOptionsForField, parseDraftChoices } from '../src/data/draftChoices.ts'
+import { choiceOptionSets, choiceOptionsForField, parseDraftChoices } from '../src/data/draftChoices.ts'
 
 const option = (value, en, fr) => ({ value, en, ...(fr === undefined ? {} : { fr }) })
 
@@ -17,6 +17,28 @@ test('National Account offers only Yes and No without changing other choice fiel
   assert.deepEqual(choiceOptionsForField('re_nationalaccount', choices), choices.slice(0, 2))
   assert.deepEqual(choiceOptionsForField('re_hasbeenapproved', choices), choices)
   assert.equal(choices[2].value, 126110002)
+})
+
+test('Lead Source resolves its published global choice values and labels', async () => {
+  const { createDraftChoiceLoader } = await import('../src/data/draftChoiceLoader.ts')
+  assert.equal(choiceOptionSets.re_leadsource, 're_re_leadsourcechoice')
+  const load = createDraftChoiceLoader({
+    stringMaps: async () => { throw new Error('not expected') },
+    optionSet: async (name) => {
+      assert.equal(name, 're_re_leadsourcechoice')
+      return { success: true, data: { Options: [
+        { Value: 126110000, Label: { LocalizedLabels: [label('Sales Lead/Rep', 1033)] } },
+        { Value: 126110001, Label: { LocalizedLabels: [label('Supervisor', 1033)] } },
+        { Value: 126110002, Label: { LocalizedLabels: [label('Technician', 1033)] } },
+      ] } }
+    },
+    draftApi: async () => { throw new Error('not expected') },
+  })
+  assert.deepEqual((await load(['re_leadsource'])).re_leadsource, [
+    { value: 126110000, en: 'Sales Lead/Rep', fr: undefined },
+    { value: 126110001, en: 'Supervisor', fr: undefined },
+    { value: 126110002, en: 'Technician', fr: undefined },
+  ])
 })
 
 test('Draft choices use published values and localized labels for every requested field', () => {

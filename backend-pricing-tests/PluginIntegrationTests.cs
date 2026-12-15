@@ -17,6 +17,17 @@ namespace RepairEstimator.Tests
 {
     public class PluginIntegrationTests
     {
+        static SubmissionPdfAttachment ValidSubmissionPdf() => new SubmissionPdfAttachment {
+            filename = "estimate.pdf", attachmentBase64 = "JVBERi0xLjQKJcTl8uXrCg=="
+        };
+
+        static string WithSubmissionPdf(string json)
+        {
+            var input = ExportSnapshot.Deserialize<Draft>(json);
+            input.submissionPdf = ValidSubmissionPdf();
+            return ExportSnapshot.Serialize(input);
+        }
+
         [Theory]
         [InlineData("save", null)]
         [InlineData("save", "")]
@@ -28,6 +39,7 @@ namespace RepairEstimator.Tests
             var db = new Pipeline();
             var request = ExportSnapshot.Deserialize<Draft>(db.DraftJson());
             request.mode = mode;
+            if (mode == "submit") request.submissionPdf = ValidSubmissionPdf();
             request.jobTypeId = jobTypeId;
             var error = Assert.Throws<InvalidPluginExecutionException>(() => db.Save(ExportSnapshot.Serialize(request)));
             Assert.Contains(string.IsNullOrWhiteSpace(jobTypeId) ? "Job type is required" : "Select a valid Job type", error.Message);
@@ -78,6 +90,10 @@ namespace RepairEstimator.Tests
             header = db.Rows[db.EstimateId];
             Assert.Equal(0m, header.GetAttributeValue<decimal>(Names.Estimate.UseTax));
             Assert.Equal(0m, header.GetAttributeValue<decimal>(Names.Estimate.Freight));
+            db.Add(Names.IncentiveRate.Entity,
+                (Names.IncentiveRate.MinimumCmii, 0m),
+                (Names.IncentiveRate.AmPayout, 0m),
+                (Names.IncentiveRate.BdPayout, 0m));
             Assert.Equal(300m, header.GetAttributeValue<Money>(Names.Estimate.PackageEstimatedCost).Value);
             Assert.Equal(450m, header.GetAttributeValue<Money>(Names.Estimate.TotalTrueCost).Value);
         }
@@ -244,6 +260,31 @@ namespace RepairEstimator.Tests
                 Assert.Equal(line.GetAttributeValue<string>("re_catalogdetailsjson"),
                     frozen.materials.Single().cells.Single(c => c.key == "re_catalogdetailsjson").text);
             }
+        }
+
+        [Fact]
+        public void Catalog_KONE_with_zero_saved_VK13_and_no_override_uses_markup_fallback()
+        {
+            var db = new Pipeline();
+            db.Rows[db.BranchId]["re_branchnumber"] = "SYNTHETIC";
+            db.Rows[db.PackageId]["re_iscustompackage"] = true;
+            var request = ExportSnapshot.Deserialize<Draft>(db.DraftJson());
+            request.accountId = db.Add("account", ("re_salesforceaccountid", "source-account"),
+                ("re_salesorganizations", "MKOF"), ("accountnumber", "A1"), ("name", "Account")).Id.ToString();
+            AddCustomDescriptionLines(request);
+            db.Save(ExportSnapshot.Serialize(request));
+            var line = db.Rows.Values.Single(e => e.LogicalName == "re_estimatematerialline");
+            line.Attributes.Remove("re_materialpricingmode");
+            line.Attributes.Remove("re_sellingprice");
+            line["re_parttype"] = new OptionSetValue(126110000);
+            line["re_sparepart"] = new EntityReference("re_sparepart", Guid.NewGuid());
+            line["re_unitcostprecise"] = line.GetAttributeValue<Money>("re_unitcost").Value;
+            line["re_unitpriceprecise"] = 0m;
+            line["re_markuppct"] = 10m;
+            db.Caller.Update(new Entity(Names.Estimate.Entity, db.EstimateId) { [Names.Estimate.NumberOfEquipment] = 1 });
+            Assert.Equal(PricingEngine.Version,
+                db.Rows[db.EstimateId].GetAttributeValue<string>(Names.Estimate.CalculationVersion));
+            Assert.NotNull(db.Rows[db.EstimateId].GetAttributeValue<Money>(Names.Estimate.SuggestedPriceKoneMaterial));
         }
 
         [Fact]
@@ -469,6 +510,7 @@ namespace RepairEstimator.Tests
             Assert.Equal(saved.email, loaded.email);
             db.Add(Names.IncentiveRate.Entity, ("re_minimumcmii", 0m), ("re_ampayout", 0m), ("re_bdpayout", 0m));
             loaded.mode = "submit";
+            loaded.submissionPdf = ValidSubmissionPdf();
             loaded.fields.RemoveAll(field => field.key == "re_sellprice" || field.key == "re_billingplan");
             loaded.fields.Add(new Field { key = "re_sellprice", value = "1000" });
             loaded.fields.Add(new Field { key = "re_billingplan", value = "126110000" });
@@ -612,6 +654,7 @@ namespace RepairEstimator.Tests
             Assert.Equal(PricingEngine.Version, updated.pricingState);
             db.Add(Names.IncentiveRate.Entity, ("re_minimumcmii", 0m), ("re_ampayout", 0m), ("re_bdpayout", 0m));
             updated.mode = "submit";
+            updated.submissionPdf = ValidSubmissionPdf();
             updated.fields.RemoveAll(field => field.key == "re_sellprice");
             updated.fields.Add(new Field { key = "re_sellprice", value = "1000" });
             var submitted = ExportSnapshot.Deserialize<Draft>(db.Save(ExportSnapshot.Serialize(updated)));
@@ -691,13 +734,75 @@ namespace RepairEstimator.Tests
             db.Add(Names.IncentiveRate.Entity, ("re_minimumcmii", 0m), ("re_ampayout", 0m), ("re_bdpayout", 0m));
             var json = db.DraftJson().Replace("\"mode\":\"save\"", "\"mode\":\"submit\"")
                 .Replace("\"fields\":[", "\"fields\":[{\"key\":\"re_sellprice\",\"value\":\"1000\"},");
-            var record = ExportSnapshot.Deserialize<Draft>(db.Save(json));
+            var input = ExportSnapshot.Deserialize<Draft>(json);
+            input.submissionPdf = new SubmissionPdfAttachment {
+                filename = "REQ-42-submitted.pdf", attachmentBase64 = "JVBERi0xLjQKJcTl8uXrCg=="
+            };
+            var record = ExportSnapshot.Deserialize<Draft>(db.Save(ExportSnapshot.Serialize(input)));
             Assert.Equal(Labels.DraftStatus, record.status);
             Assert.Equal(ExportState.Pending, record.exportDelivery.state);
-            Assert.Single(db.Rows.Values, row => row.LogicalName == ExportRequestPlugin.Table);
+            var queued = Assert.Single(db.Rows.Values, row => row.LogicalName == ExportRequestPlugin.Table);
+            var payload = ExportSnapshot.Deserialize<ExportPayload>(queued.GetAttributeValue<string>("re_payload"));
+            Assert.Equal("REQ-42-submitted.pdf", payload.submissionPdf.filename);
+            Assert.Equal("JVBERi0xLjQKJcTl8uXrCg==", payload.submissionPdf.attachmentBase64);
             Assert.Throws<InvalidPluginExecutionException>(() => db.Save(db.DraftJson(record.version)));
             var clone = ExportSnapshot.Deserialize<Draft>(db.Save("{\"mode\":\"clonesource\",\"id\":\"" + db.EstimateId + "\"}"));
             Assert.Null(clone.exportDelivery);
+        }
+
+        [Fact]
+        public void Draft_submit_with_pdf_stores_attachment_and_submits_without_workbook_queue()
+        {
+            var db = new Pipeline(true);
+            db.Add(Names.IncentiveRate.Entity, ("re_minimumcmii", 0m), ("re_ampayout", 0m), ("re_bdpayout", 0m));
+            var input = ExportSnapshot.Deserialize<Draft>(db.DraftJson().Replace("\"mode\":\"save\"", "\"mode\":\"submit\"")
+                .Replace("\"fields\":[", "\"fields\":[{\"key\":\"re_sellprice\",\"value\":\"1000\"},"));
+            input.submissionPdf = new SubmissionPdfAttachment {
+                filename = "REQ-42-submitted.pdf", attachmentBase64 = "JVBERi0xLjQKJcTl8uXrCg=="
+            };
+            var result = ExportSnapshot.Deserialize<Draft>(db.Save(ExportSnapshot.Serialize(input)));
+            Assert.Equal(Labels.SubmittedStatus, result.status);
+            Assert.Null(result.exportDelivery);
+            var stored = Assert.Single(db.Rows.Values, row => row.LogicalName == ExportRequestPlugin.Table);
+            Assert.Equal("submissionpdf", stored.GetAttributeValue<string>("re_outputmode"));
+            Assert.Equal("submissionpdf:" + db.EstimateId.ToString("D"), stored.GetAttributeValue<string>("re_submissionkey"));
+            var payload = ExportSnapshot.Deserialize<ExportPayload>(stored.GetAttributeValue<string>("re_payload"));
+            Assert.Equal(input.submissionPdf.filename, payload.submissionPdf.filename);
+            Assert.Equal(input.submissionPdf.attachmentBase64, payload.submissionPdf.attachmentBase64);
+            Assert.Null(db.Rows[db.EstimateId].GetAttributeValue<EntityReference>(ExportRequestPlugin.HeaderRequest));
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void Draft_submit_without_pdf_fails_before_writes(bool queueEnabled)
+        {
+            var db = new Pipeline();
+            if (queueEnabled)
+                db.Add("re_exportconfiguration", ("re_name", "RepairEstimator"), ("statecode", new OptionSetValue(0)),
+                    ("re_enabled", true), ("re_outputmode", "sample"), ("re_flowuser", new EntityReference("systemuser", db.UserId)));
+            db.Save(db.DraftJson());
+            var version = db.Rows[db.EstimateId].RowVersion;
+            var json = db.DraftJson(version).Replace("\"mode\":\"save\"", "\"mode\":\"submit\"");
+            var error = Assert.Throws<InvalidPluginExecutionException>(() => db.Save(json));
+            Assert.Contains("RE-151|SUBMISSION_PDF_REQUIRED", error.Message);
+            Assert.Equal(version, db.Rows[db.EstimateId].RowVersion);
+            Assert.Equal(Labels.DraftStatus, db.Rows[db.EstimateId].GetAttributeValue<OptionSetValue>(Names.Estimate.Status).Value);
+            Assert.DoesNotContain(db.Rows.Values, row => row.LogicalName == ExportRequestPlugin.Table);
+        }
+
+        [Fact]
+        public void Submission_pdf_cannot_be_stored_by_a_direct_export_api_call()
+        {
+            var db = new Pipeline();
+            db.Save(db.DraftJson());
+            var command = new ExportCommand {
+                operation = "submissionpdf", estimateId = db.EstimateId.ToString("D"),
+                filename = "estimate.pdf", attachmentBase64 = "JVBERi0xLjQKJcTl8uXrCg=="
+            };
+            Assert.Throws<InvalidPluginExecutionException>(() => db.Invoke(new ExportRequestPlugin(),
+                ExportRequestPlugin.Api, null, null, 1, ExportSnapshot.Serialize(command)));
+            Assert.DoesNotContain(db.Rows.Values, row => row.LogicalName == ExportRequestPlugin.Table);
         }
 
         [Fact]
@@ -721,7 +826,10 @@ namespace RepairEstimator.Tests
             var plugin = new ExportRequestPlugin(db.UserId.ToString("D"), null);
             Func<ExportCommand, ExportResponse> invoke = command => ExportSnapshot.Deserialize<ExportResponse>(
                 (string)db.Invoke(plugin, ExportRequestPlugin.Api, null, null, 1, ExportSnapshot.Serialize(command))["ResultJson"]);
-            var queued = invoke(new ExportCommand { operation = "queue", estimateId = db.EstimateId.ToString(), mode = "sample" });
+            var queued = invoke(new ExportCommand {
+                operation = "queue", estimateId = db.EstimateId.ToString(), mode = "sample",
+                filename = "REQ-42-submitted.pdf", attachmentBase64 = "JVBERi0xLjQKJcTl8uXrCg=="
+            });
             Assert.Equal(ExportState.Pending, queued.state);
             Assert.Equal(Labels.DraftStatus, db.Rows[db.EstimateId].GetAttributeValue<OptionSetValue>(Names.Estimate.Status).Value);
             Assert.Equal(queued.requestId, invoke(new ExportCommand {
@@ -737,6 +845,9 @@ namespace RepairEstimator.Tests
             Assert.True(claim.claimed);
             Assert.Equal(claim.hash, ExportSnapshot.Hash(claim.payload));
             Assert.Contains("\"key\":\"re_sellprice\"", claim.payload);
+            var frozenPayload = ExportSnapshot.Deserialize<ExportPayload>(claim.payload);
+            Assert.Equal("REQ-42-submitted.pdf", frozenPayload.submissionPdf.filename);
+            Assert.Equal("JVBERi0xLjQKJcTl8uXrCg==", frozenPayload.submissionPdf.attachmentBase64);
             Assert.False(invoke(new ExportCommand { operation = "claim", requestId = queued.requestId, runId = "flow-2" }).claimed);
             var command = new ExportCommand { requestId = queued.requestId, runId = "flow-1", operation = "finalize" };
             Assert.Throws<InvalidPluginExecutionException>(() => invoke(command));
@@ -759,6 +870,60 @@ namespace RepairEstimator.Tests
         }
 
         [Fact]
+        public void Share_queues_valid_pdf_without_locking_or_requiring_export_configuration()
+        {
+            var db = new Pipeline(true);
+            db.Save(db.DraftJson());
+            var plugin = new ExportRequestPlugin(db.UserId.ToString("D"), null);
+            var command = new ExportCommand {
+                operation = "share", estimateId = db.EstimateId.ToString(),
+                recipient = "manager@example.invalid; approver@example.invalid",
+                subject = "Repair estimate review",
+                message = "Please review the attached estimate.",
+                filename = "estimate.pdf",
+                attachmentBase64 = "JVBERi0xLjQKJcTl8uXrCg=="
+            };
+            var response = ExportSnapshot.Deserialize<ExportResponse>((string)db.Invoke(
+                plugin, ExportRequestPlugin.Api, null, null, 1, ExportSnapshot.Serialize(command))["ResultJson"]);
+            var request = Assert.Single(db.Rows.Values, row => row.LogicalName == ExportRequestPlugin.Table);
+            Assert.Equal(response.requestId, request.Id.ToString("D"));
+            Assert.Equal("share", request.GetAttributeValue<string>("re_outputmode"));
+            Assert.Equal(ExportState.Pending, request.GetAttributeValue<string>("re_deliverystate"));
+            Assert.Null(db.Rows[db.EstimateId].GetAttributeValue<EntityReference>(ExportRequestPlugin.HeaderRequest));
+            var payload = request.GetAttributeValue<string>("re_payload");
+            Assert.Contains("manager@example.invalid", payload);
+            Assert.Contains("JVBERi0xLjQKJcTl8uXrCg==", payload);
+        }
+
+        [Fact]
+        public void Share_rejects_invalid_attachments_and_recipients()
+        {
+            var db = new Pipeline(true);
+            db.Save(db.DraftJson());
+            var plugin = new ExportRequestPlugin(db.UserId.ToString("D"), null);
+            var valid = new ExportCommand {
+                operation = "share", estimateId = db.EstimateId.ToString(),
+                recipient = "manager@example.invalid", subject = "Review", message = "Please review.",
+                filename = "estimate.pdf", attachmentBase64 = "JVBERi0xLjQKJcTl8uXrCg=="
+            };
+            var invalidRecipient = ExportSnapshot.Serialize(new ExportCommand {
+                operation = valid.operation, estimateId = valid.estimateId, recipient = "not-an-email",
+                subject = valid.subject, message = valid.message, filename = valid.filename,
+                attachmentBase64 = valid.attachmentBase64
+            });
+            var invalidPdf = ExportSnapshot.Serialize(new ExportCommand {
+                operation = valid.operation, estimateId = valid.estimateId, recipient = valid.recipient,
+                subject = valid.subject, message = valid.message, filename = valid.filename,
+                attachmentBase64 = "bm90IGEgcGRm"
+            });
+            Assert.Throws<InvalidPluginExecutionException>(() =>
+                db.Invoke(plugin, ExportRequestPlugin.Api, null, null, 1, invalidRecipient));
+            Assert.Throws<InvalidPluginExecutionException>(() =>
+                db.Invoke(plugin, ExportRequestPlugin.Api, null, null, 1, invalidPdf));
+            Assert.DoesNotContain(db.Rows.Values, row => row.LogicalName == ExportRequestPlugin.Table);
+        }
+
+        [Fact]
         public void Export_rejects_invalid_submission_before_creating_an_outbox_request()
         {
             var db = new Pipeline(true);
@@ -766,6 +931,21 @@ namespace RepairEstimator.Tests
             var plugin = new ExportRequestPlugin(db.UserId.ToString("D"), null);
             Assert.Throws<InvalidPluginExecutionException>(() => db.Invoke(plugin, ExportRequestPlugin.Api, null, null, 1,
                 ExportSnapshot.Serialize(new ExportCommand { operation = "queue", estimateId = db.EstimateId.ToString(), mode = "sample" })));
+            Assert.DoesNotContain(db.Rows.Values, row => row.LogicalName == ExportRequestPlugin.Table);
+        }
+
+        [Fact]
+        public void Export_queue_rejects_invalid_submission_pdf_before_creating_an_outbox_request()
+        {
+            var db = new Pipeline(true);
+            db.Save(db.DraftJson());
+            var plugin = new ExportRequestPlugin(db.UserId.ToString("D"), null);
+            var command = new ExportCommand {
+                operation = "queue", estimateId = db.EstimateId.ToString(), mode = "sample",
+                filename = "estimate.pdf", attachmentBase64 = "bm90IGEgcGRm"
+            };
+            Assert.Throws<InvalidPluginExecutionException>(() => db.Invoke(
+                plugin, ExportRequestPlugin.Api, null, null, 1, ExportSnapshot.Serialize(command)));
             Assert.DoesNotContain(db.Rows.Values, row => row.LogicalName == ExportRequestPlugin.Table);
         }
 
@@ -805,7 +985,7 @@ namespace RepairEstimator.Tests
             db.Add(Names.IncentiveRate.Entity, ("re_minimumcmii", 0m), ("re_ampayout", 0m), ("re_bdpayout", 0m));
             var json = db.DraftJson().Replace("\"mode\":\"save\"", "\"mode\":\"submit\"")
                 .Replace("\"fields\":[", "\"fields\":[{\"key\":\"re_sellprice\",\"value\":\"1000\"},");
-            var response = db.Save(json);
+            var response = db.Save(WithSubmissionPdf(json));
             Assert.Contains("\"status\":126110002", response);
             var header = db.Rows[db.EstimateId];
             Assert.Equal(Labels.SubmittedStatus, header.GetAttributeValue<OptionSetValue>(Names.Estimate.Status).Value);
@@ -828,6 +1008,7 @@ namespace RepairEstimator.Tests
                 (billingPlan ? "{\"key\":\"re_billingplan\",\"value\":\"126110000\"}," : "");
             var json = db.DraftJson().Replace("\"mode\":\"save\"", "\"mode\":\"submit\"")
                 .Replace("\"fields\":[", "\"fields\":[" + fields);
+            json = WithSubmissionPdf(json);
             if (billingPlan) Assert.Contains("\"status\":126110002", db.Save(json));
             else Assert.Contains("RE-103", Assert.Throws<InvalidPluginExecutionException>(() => db.Save(json)).Message);
         }
@@ -840,9 +1021,9 @@ namespace RepairEstimator.Tests
             var version = db.Rows[db.EstimateId].RowVersion;
             db.Save(db.DraftJson(version));
             Assert.Contains("version conflict", Assert.Throws<InvalidPluginExecutionException>(() =>
-                db.Save(db.DraftJson(version).Replace("\"mode\":\"save\"", "\"mode\":\"submit\""))).Message);
+                db.Save(WithSubmissionPdf(db.DraftJson(version).Replace("\"mode\":\"save\"", "\"mode\":\"submit\"")))).Message);
             db.RemoveTable(Names.LaborRate.Entity);
-            var json = db.DraftJson(db.Rows[db.EstimateId].RowVersion).Replace("\"mode\":\"save\"", "\"mode\":\"submit\"");
+            var json = WithSubmissionPdf(db.DraftJson(db.Rows[db.EstimateId].RowVersion).Replace("\"mode\":\"save\"", "\"mode\":\"submit\""));
             Assert.Contains("RE-102", Assert.Throws<InvalidPluginExecutionException>(() => db.Save(json)).Message);
         }
 
@@ -858,6 +1039,7 @@ namespace RepairEstimator.Tests
             if (comment != null) fields += "{\"key\":\"re_margincomments\",\"value\":\"" + comment + "\"},";
             var json = db.DraftJson().Replace("\"mode\":\"save\"", "\"mode\":\"submit\"")
                 .Replace("\"fields\":[", "\"fields\":[" + fields);
+            json = WithSubmissionPdf(json);
             if (error == null) Assert.Contains("\"status\":126110002", db.Save(json));
             else {
                 var ex = Assert.Throws<InvalidPluginExecutionException>(() => db.Save(json));
@@ -907,6 +1089,10 @@ namespace RepairEstimator.Tests
         public void Real_draft_api_runs_one_final_calculation_and_preserves_snapshots_on_update()
         {
             var db = new Pipeline();
+            db.Add(Names.IncentiveRate.Entity,
+                (Names.IncentiveRate.MinimumCmii, 0m),
+                (Names.IncentiveRate.AmPayout, 0m),
+                (Names.IncentiveRate.BdPayout, 0m));
             var request = db.DraftJson();
             var result = db.Save(request);
             Assert.Contains("\"pricingState\":\"" + PricingEngine.Version + "\"", result);
@@ -916,14 +1102,23 @@ namespace RepairEstimator.Tests
             Assert.Equal(600m, header.GetAttributeValue<Money>(Names.Estimate.SuggestedPrice).Value);
             Assert.Equal(0m, header.GetAttributeValue<decimal>(Names.Estimate.UseTax));
             Assert.Equal(0m, header.GetAttributeValue<decimal>(Names.Estimate.Freight));
+            var first = ExportSnapshot.Deserialize<Draft>(db.Save(db.DraftJson(header.RowVersion)
+                .Replace("\"fields\":[", "\"fields\":[{\"key\":\"re_sellprice\",\"value\":\"420000\"},")));
+            Assert.Equal(420000m, db.Rows[db.EstimateId].GetAttributeValue<Money>(Names.Estimate.SellPrice).Value);
+            Assert.Equal(
+                Math.Round((420000m - db.Rows[db.EstimateId].GetAttributeValue<Money>(Names.Estimate.TotalTrueCost).Value) / 420000m,
+                    4, MidpointRounding.AwayFromZero),
+                db.Rows[db.EstimateId].GetAttributeValue<decimal?>(Names.Estimate.ActualCmii));
+            Assert.True(db.Rows[db.EstimateId].GetAttributeValue<decimal?>(Names.Estimate.CmiiVariance) >= 0m);
+            Assert.Equal(first.version, db.Rows[db.EstimateId].RowVersion);
             db.Rows[db.PackageId]["re_mechanichours"] = 999m;
             db.Rows[db.PackageId]["re_materialmisctaxcost"] = new Money(999m);
-            var version = header.RowVersion;
+            var version = db.Rows[db.EstimateId].RowVersion;
             db.Save(db.DraftJson(version));
-            Assert.Equal(2, db.Calculations);
+            Assert.Equal(3, db.Calculations);
             Assert.Equal(300m, db.Rows[db.EstimateId].GetAttributeValue<Money>(Names.Estimate.TotalTrueCost).Value);
             Assert.Throws<InvalidPluginExecutionException>(() => db.Save(db.DraftJson(version)));
-            Assert.Equal(2, db.Calculations);
+            Assert.Equal(3, db.Calculations);
         }
 
         [Fact]
@@ -1488,7 +1683,10 @@ namespace RepairEstimator.Tests
                     AccountId + "\",\"branchId\":\"" +
                     BranchId + "\",\"stateId\":\"" + StateId + "\",\"equipmentTypeId\":\"" + TypeId +
                     "\",\"jobTypeId\":\"" + JobTypeId + "\",\"market\":126110000,\"fields\":[{\"key\":\"re_proposallanguage\",\"value\":\"126110000\"}," +
-                    "{\"key\":\"re_timecategory\",\"value\":\"126110000\"},{\"key\":\"re_usetax\",\"value\":\"0\"}," +
+                    "{\"key\":\"re_timecategory\",\"value\":\"126110000\"},{\"key\":\"re_leadsource\",\"value\":\"126110000\"}," +
+                    "{\"key\":\"re_leadcontactname\",\"value\":\"Repair Requestor\"}," +
+                    "{\"key\":\"re_leadsourceemail\",\"value\":\"requestor@example.invalid\"}," +
+                    "{\"key\":\"re_usetax\",\"value\":\"0\"}," +
                     "{\"key\":\"re_freight\",\"value\":\"0\"}],\"equipment\":[{\"number\":\"E1\",\"matched\":" +
                     (UseMatchedEquipment ? "true,\"id\":\"" + EquipmentId + "\"" : "false") +
                     "}],\"packages\":[{\"id\":\"" + PackageId + "\"}]}";
@@ -1502,6 +1700,7 @@ namespace RepairEstimator.Tests
                     case "re_workcenterrequestchoice": return new[] { "Route", "Repair" };
                     case "re_proposallanguagechoice": return new[] { "English", "French" };
                     case "re_timecateogry": return new[] { "Straight Time", "Double Time" };
+                    case "re_re_leadsourcechoice": return new[] { "Sales Lead/Rep", "Supervisor", "Technician" };
                     default: throw new Exception("Unexpected draft choice query " + set);
                 }
             }

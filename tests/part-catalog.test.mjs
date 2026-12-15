@@ -65,11 +65,15 @@ test('both selected classifications allow manual completion while preserving mas
     assert.equal(saved.sellingPrice, 12.3456789012)
     for (const language of ['en', 'fr']) {
       assert.equal(materialEntryError(line, language), undefined)
-      for (const change of [{ sellingPrice: undefined }, { sellingPrice: 0 }, { unitCost: 0 },
+      for (const change of [{ unitCost: 0 },
         { unitCost: .12345678901 }, { description: ' ' }, { uom: '' }, { uom: 'x'.repeat(21) }])
         assert.ok(materialEntryError({ ...line, ...change }, language))
+      for (const sellingPrice of [undefined, 0])
+        assert.equal(materialEntryError({ ...line, sellingPrice }, language), undefined)
     }
-    for (const change of [{ sellingPrice: undefined }, { unitCost: 0 }, { uom: '' },
+    for (const change of [{ sellingPrice: undefined }, { sellingPrice: 0 }])
+      assert.equal(parseDraft(record({ ...line, ...change })).materialLines[0].sellingPrice, change.sellingPrice)
+    for (const change of [{ unitCost: 0 }, { uom: '' },
       { catalogDetails: { ...details(), number: 'OTHER' } }])
       assert.throws(() => parseDraft(record({ ...line, ...change })), /material/i)
   }
@@ -83,12 +87,16 @@ test('KONE markup is fixed at ten, not a configurable cost uplift', () => {
   assert.ok(customCostsError(['p'], labor, [{ ...material(), partType: 'non-kone' }], 'en'))
 })
 
-test('manual KONE requires explicit selling price and does not accept catalog or VK13 snapshots', () => {
+test('manual KONE accepts an optional selling price and rejects catalog or VK13 snapshots', () => {
   const line = { ...material(), pricingSource: 'manual', catalogPartId: undefined, catalogDetails: undefined,
     uom: undefined, unitPrice: undefined, unitCost: 25, sellingPrice: 30 }
   assert.equal(customCostsError(['p'], [], [line], 'en'), undefined)
   assert.equal(parseDraft(record(line)).materialLines[0].sellingPrice, 30)
-  for (const change of [{ sellingPrice: undefined }, { sellingPrice: 0 }, { unitCost: 25.00000000001 },
+  for (const change of [{ sellingPrice: undefined }, { sellingPrice: 0 }]) {
+    assert.equal(customCostsError(['p'], [], [{ ...line, ...change }], 'en'), undefined)
+    assert.equal(parseDraft(record({ ...line, ...change })).materialLines[0].sellingPrice, change.sellingPrice)
+  }
+  for (const change of [{ unitCost: 25.00000000001 },
     { markupPercent: 9 }, { unitPrice: 30 }, { catalogPartId: part().id }, { partType: 'non-kone' }]) {
     const invalid = { ...line, ...change }
     assert.ok(customCostsError(['p'], [], [invalid], 'en'))

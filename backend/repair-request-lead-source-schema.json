@@ -1,0 +1,39 @@
+{
+  "status": "partial-dev-user-reported",
+  "table": "re_repairestimate",
+  "columns": {
+    "re_leadsource": {
+      "type": "Choice",
+      "globalOptionSet": "re_re_leadsourcechoice",
+      "required": false,
+      "applicationRequired": true
+    },
+    "re_leadcontactname": {
+      "type": "String",
+      "maxLength": 100,
+      "required": false,
+      "applicationRequired": true
+    },
+    "re_leadsourceemail": {
+      "type": "String",
+      "maxLength": 254,
+      "required": false,
+      "format": "Email",
+      "applicationRequired": true
+    }
+  },
+  "globalChoices": {
+    "re_re_leadsourcechoice": [
+      { "value": 126110000, "en": "Sales Lead/Rep", "fr": "Piste de vente / représentant" },
+      { "value": 126110001, "en": "Supervisor", "fr": "Superviseur" },
+      { "value": 126110002, "en": "Technician", "fr": "Technicien" }
+    ]
+  },
+  "deployment": [
+    "The Dev global choice name and English values were read from metadata; French labels below are proposed and are not present in the returned metadata.",
+    "Verify the user-created re_leadcontactname is published, optional, single-line text and length 100; application validation requires it for new Draft Save and Submit.",
+    "Do not create or write re_leadsourcename: it is the read-only virtual label for the re_leadsource choice.",
+    "Do not backfill or make the columns schema-required: historical estimates may remain blank.",
+    "Deploy the signed Drafts assembly in place and publish the frontend only as part of the reviewed rollout; edit the live submission-email flow surgically without replacing its routing or connections."
+  ]
+}

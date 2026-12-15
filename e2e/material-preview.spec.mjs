@@ -33,7 +33,7 @@ for (const language of ['en', 'fr']) {
       await expect(first.locator('[data-value=unit-cost]')).toHaveText(fr ? '172,20 CAD' : '172.20 CAD')
       await first.getByLabel(label('Search part number or description', 'Rechercher un numéro ou une description')).fill('precision')
       await first.getByLabel(label('Catalog part', 'Pièce du catalogue')).selectOption('demo-kone-2')
-      await expect(first.locator('[data-value=unit-cost]')).toHaveText(fr ? '7,73178 CAD' : '7.73178 CAD')
+      await expect(first.locator('[data-value=unit-cost]')).toHaveText(fr ? '7,73 CAD' : '7.73 CAD')
       await first.getByLabel(label('Search part number or description', 'Rechercher un numéro ou une description')).fill('')
       await first.getByLabel(label('Catalog part', 'Pièce du catalogue')).selectOption('demo-kone-1')
       const additional = page.locator('[data-scope=additional]')

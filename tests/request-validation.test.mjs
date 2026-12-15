@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { customCostsError, konePricingConflict, phoneNumberError, pricingUnavailableMessage, statedRateError, submissionErrorMessage, whitespaceOnlyError } from '../src/data/requestValidation.ts'
+import { customCostsError, konePricingConflict, leadSourceDefaults, leadSourceValidationErrors, leadSourceValues, phoneNumberError, pricingUnavailableMessage, statedRateError, submissionErrorMessage, whitespaceOnlyError } from '../src/data/requestValidation.ts'
 
 test('labor validation accepts roundable hours but rejects zero after rounding and raw out-of-range values', () => {
   const line = { id: 'labor', packageId: 'custom', role: 126110000, time: 126110000 }
@@ -56,6 +56,35 @@ test('malformed, negative and nonfinite stated rates have localized errors', () 
   assert.notEqual(statedRateError('-1', 'en'), statedRateError('-1', 'fr'))
 })
 
+test('lead source requires a supported choice, a name and a valid email address', () => {
+  for (const language of ['en', 'fr']) {
+    assert.ok(leadSourceValidationErrors({}, language).re_leadsource)
+    for (const leadSource of Object.values(leadSourceValues)) {
+      assert.deepEqual(leadSourceValidationErrors({
+        re_leadsource: leadSource, re_leadcontactname: 'Person', re_leadsourceemail: 'person@example.invalid',
+      }, language), {})
+      assert.ok(leadSourceValidationErrors({
+        re_leadsource: leadSource, re_leadcontactname: ' ', re_leadsourceemail: 'person@example.invalid',
+      }, language).re_leadcontactname)
+      assert.ok(leadSourceValidationErrors({
+        re_leadsource: leadSource, re_leadcontactname: 'Person', re_leadsourceemail: 'not-an-email',
+      }, language).re_leadsourceemail)
+    }
+  }
+  assert.ok(leadSourceValidationErrors({
+    re_leadsource: 'invalid', re_leadcontactname: 'Person', re_leadsourceemail: 'person@example.invalid',
+  }, 'en').re_leadsource)
+})
+
+test('Sales Lead/Rep defaults to the current requestor and other sources clear those values', () => {
+  const requestor = { name: 'Repair Requestor', email: 'requestor@example.invalid' }
+  assert.deepEqual(leadSourceDefaults(leadSourceValues.salesLeadRep, requestor), {
+    re_leadcontactname: requestor.name, re_leadsourceemail: requestor.email,
+  })
+  for (const source of [leadSourceValues.supervisor, leadSourceValues.technician, ''])
+    assert.deepEqual(leadSourceDefaults(source, requestor), { re_leadcontactname: '', re_leadsourceemail: '' })
+})
+
 test('pricing failures explain saved state and rate remediation without claiming a specific cause', () => {
   assert.match(pricingUnavailableMessage('en'), /draft is saved/)
   assert.match(pricingUnavailableMessage('en'), /If a stated labor billing rate/)
@@ -66,6 +95,7 @@ test('pricing failures explain saved state and rate remediation without claiming
 test('submission errors explain backend validation keys in both languages and preserve diagnostics', () => {
   for (const code of ['RE-100|SELL_PRICE_REQUIRED', 'RE-101|MARGIN_COMMENT_REQUIRED',
     'RE-102|PRICING_NOT_AVAILABLE', 'RE-103|BILLING_PLAN_REQUIRED',
+    'RE-151|SUBMISSION_PDF_REQUIRED', 'RE-151|SUBMISSION_PDF_INVALID', 'RE-151|SUBMISSION_PDF_QUEUE_REQUIRED',
     'RE-117|BAND_MATRIX_AMBIGUOUS', 'RE-117|REDUNDANCY_BAND_AMBIGUOUS', 'RE-117|INCENTIVE_RATE_AMBIGUOUS']) {
     const en = submissionErrorMessage(code, 'en')
     const fr = submissionErrorMessage(code, 'fr')

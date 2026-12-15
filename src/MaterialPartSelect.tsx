@@ -195,7 +195,7 @@ export function MaterialPartSelect({ line, update, market, language, capability,
 
   const money = (value: number | null) => value == null
     ? (fr ? 'Indisponible' : 'Unavailable')
-    : `${value.toLocaleString(fr ? 'fr-CA' : 'en-US', { minimumFractionDigits: 2, maximumFractionDigits: 10 })}${capability?.currency ? ` ${capability.currency}` : ''}`
+    : `${value.toLocaleString(fr ? 'fr-CA' : 'en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}${capability?.currency ? ` ${capability.currency}` : ''}`
 
   return <>
     {(!field || field === 'type') && <label className="field-label">

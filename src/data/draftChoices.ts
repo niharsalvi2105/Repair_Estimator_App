@@ -85,6 +85,7 @@ export const choiceOptionSets: Readonly<Record<string, string>> = {
   re_proposallanguage: 're_proposallanguagechoice',
   re_timecategory: 're_timecateogry',
   re_billingplan: 're_billingplan',
+  re_leadsource: 're_re_leadsourcechoice',
 }
 
 type LocalizedLabel = { Label?: unknown; LanguageCode?: unknown }

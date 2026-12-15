@@ -20,13 +20,16 @@ import { DashboardMetrics } from './DashboardMetrics'
 import { Settings } from './Settings'
 import { loadSession, type AppSession } from './data/sessionRepository'
 import type { RequestInputs } from './RequestFields'
-import { customCostsError, konePricingConflict, phoneNumberError, pricingUnavailableMessage, statedRateError, submissionErrorMessage } from './data/requestValidation'
+import { customCostsError, konePricingConflict, leadSourceValidationErrors, phoneNumberError, pricingUnavailableMessage, requiredRequestDetailKeys, statedRateError, submissionErrorMessage, validRequestDetail } from './data/requestValidation'
 import type { Market } from './data/estimateQuery'
 import { useUserPreferences } from './useUserPreferences'
 import { UserAvatar } from './UserAvatar'
 import koneLogo from './assets/kone-logo-small.jpg?inline'
 import { draftOperation, draftInputs, type DraftRecord } from './data/draftRepository'
-import { serializeDraft, MAX_DRAFT_CHILD_OPERATIONS, type DraftLabor, type DraftMaterial, type ExportDelivery } from './data/draftContract'
+import {
+  serializeDraft, MAX_DRAFT_CHILD_OPERATIONS, MAX_SUBMISSION_BYTES, MAX_SUBMISSION_PDF_BASE64_CHARS,
+  type DraftLabor, type DraftMaterial, type ExportDelivery,
+} from './data/draftContract'
 import { submissionDeliveryMessage } from './data/submissionDelivery'
 import { EQUIPMENT_LOOKUP_BATCH_SIZE, isEquipmentList, parseEquipmentList, planEquipmentAdd } from './data/equipmentPaste'
 import { cloneRequest, DEFAULT_CLONE_SECTIONS, opportunityValues, type CloneSections, type OpportunityValues } from './data/requestClone'
@@ -847,8 +850,8 @@ function App() {
     save: 'Enregistrer le brouillon', saving: 'Enregistrement…', saved: 'Brouillon enregistré',
     open: 'Ouvrir le brouillon', working: 'Opération en cours…', new: 'Nouveau brouillon',
     warning: 'Des modifications ne sont pas enregistrées. Les abandonner ?',
-    required: 'Renseignez le nom de l’opportunité, le compte, le contact, le courriel du contact, la province, le type d’équipement, le type de travaux, les équipements, les forfaits, la langue et la catégorie de temps.',
-    note: 'Enregistrez un brouillon ou soumettez le devis depuis la vérification finale. La soumission valide les prix et verrouille les modifications, sans envoyer de courriel.',
+    required: 'Renseignez le nom de l’opportunité, le compte, le contact, le courriel du contact, la province, le type d’équipement, le type de travaux, les détails obligatoires de la demande, les équipements, les forfaits et la catégorie de temps.',
+    note: 'Enregistrez un brouillon ou soumettez le devis depuis la vérification finale. La soumission joint le PDF et le classeur de révision au courriel après validation des prix.',
     error: 'Opération impossible. Vérifiez que le service Dataverse re_DraftEstimate est déployé et que vos autorisations sont suffisantes. En cas de conflit ou de délai dépassé, rechargez le brouillon avant de réessayer.',
     reload: 'Recharger le brouillon', locked: 'La succursale reste fixe. Changer de marché démarre une nouvelle demande.',
   } : {
@@ -856,8 +859,8 @@ function App() {
     save: 'Save draft', saving: 'Saving…', saved: 'Draft saved',
     open: 'Open draft', working: 'Operation in progress…', new: 'New draft',
     warning: 'There are unsaved changes. Discard them?',
-    required: 'Complete opportunity name, Account, Contact, Contact email, province, equipment type, job type, equipment, packages, proposal language and time category.',
-    note: 'Save a draft or submit from Review. Submission validates pricing and locks editing; no email is sent.',
+    required: 'Complete opportunity name, Account, Contact, Contact email, province, equipment type, job type, required request details, equipment, packages and time category.',
+    note: 'Save a draft or submit from Review. Submission validates pricing and queues the saved-request PDF with the review workbook email.',
     error: 'Operation failed. Check that the Dataverse re_DraftEstimate service is deployed and you have permission. After a conflict or timeout, reload the draft before retrying.',
     reload: 'Reload draft', locked: 'Branch stays fixed. Changing market starts a new request.',
   }
@@ -870,9 +873,10 @@ function App() {
     && selectedAccount?.id && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customerEmail.trim())
     && branchId && equipmentTypeId && jobTypeId && selectedEquipment.length && selectedPackages.length
     && selectedPackages.every((item) => validPackageEquipment(item, selectedEquipment))
-    && requestInputs.re_proposallanguage && requestInputs.re_timecategory
+    && requiredRequestDetailKeys.every(key => validRequestDetail(key, requestInputs))
+    && Object.keys(leadSourceValidationErrors(requestInputs, language)).length === 0 && requestInputs.re_timecategory
     && selectedBranch?._re_currency_value && draftReferences
-    && !konePricingConflict(materialLines, requestInputs.re_konesparessalespricevk13, language)
+    && !konePricingConflict(materialLines, '', language)
     && !customCostsError(selectedPackages.filter((p) => p.re_iscustompackage).map((p) => p.re_repairpackageid),
       laborLines, materialLines, language))
 
@@ -963,6 +967,7 @@ function App() {
       accountName: selectedAccount?.name ?? '', contactId: selectedContact?.id ?? '',
       fields: Object.entries({
         ...requestInputs,
+        re_konesparessalespricevk13: '',
         re_usetax: requestInputs.re_usetax?.trim() || '0',
         re_freight: requestInputs.re_freight?.trim() || '0',
       }).map(([key, value]) => ({ key, value: value ?? '' })),
@@ -972,11 +977,11 @@ function App() {
         nameFr: item.re_packagenamefr, scopeFr: item.re_proposalscopefr,
         hours: 0, material: 0, isCustom: item.re_iscustompackage, isTimeMaterial: item.re_istimematerial,
         equipmentNumbers: item.equipmentNumbers ?? null, allEquipment: item.equipmentNumbers == null })),
-      laborLines: labor, materialLines: materials.map(line => line.catalogPartId
+      laborLines: labor, materialLines: materials.map(line => (line.catalogPartId
         ? { ...line, markupPercent: line.partType === 'kone' ? 10 : undefined,
           unitCostOverride: line.catalogDetails &&
             (!line.refreshPart || line.unitCost !== (line.catalogDetails.unitCost ?? 0)) ? line.unitCost : undefined }
-        : line),
+        : line)).map(line => line.sellingPrice === 0 ? { ...line, sellingPrice: undefined } : line),
     }
   }
   function validateCostImport(labor: DraftLabor[], materials: DraftMaterial[]) {
@@ -996,7 +1001,7 @@ function App() {
     if (draftInFlight.current || submitted || exportDelivery || equipmentBulkBusy) return
     setDraftAttempt(previous => previous + 1)
     setDraftError(''); setDraftNotice('')
-    const koneConflict = konePricingConflict(materialLines, requestInputs.re_konesparessalespricevk13, language)
+    const koneConflict = konePricingConflict(materialLines, '', language)
     if (koneConflict) { setDraftError(koneConflict); setStep(4); return }
     const customError = customCostsError(selectedPackages.filter((p) => p.re_iscustompackage).map((p) => p.re_repairpackageid),
       laborLines, materialLines, language)
@@ -1026,64 +1031,93 @@ function App() {
       : 'Submit this estimate? All changes will be saved and the estimate will be locked against editing.')) return
     draftInFlight.current = true; setDraftBusy(true)
     try {
-      const input = draftInput(laborLines, materialLines, submit)
+      const input = draftInput(laborLines, materialLines)
       serializeDraft(input)
-      const record = await draftOperation(input)
-      const missingDetails = input.equipment.filter((item) => !item.matched).some((item) => {
-        const saved = record.equipment.find((row) => row.number === item.number && !row.matched)
-        return !saved || (item.name && saved.name !== item.name) || (item.location && saved.location !== item.location) ||
-          (item.oem && saved.oem !== item.oem) || (item.age != null && saved.age !== item.age) ||
-          (item.customer && saved.customer !== item.customer)
-      })
-      const missingAssignments = input.packages.some((item) => {
-        const saved = record.packages.find((row) => row.id === item.id)
-        if (!saved) return true
-        return item.equipmentNumbers == null ? saved.equipmentNumbers != null
-          : saved.equipmentNumbers == null || saved.equipmentNumbers.length !== item.equipmentNumbers.length ||
-            item.equipmentNumbers.some((number) => !saved.equipmentNumbers?.includes(number))
-      })
-      const missingCustomDescriptions = input.packages.filter(item => item.isCustom).some(item => {
-        const saved = record.packages.find(row => row.id === item.id)
-        return !saved || (['nameEn', 'nameFr', 'scopeEn', 'scopeFr'] as const).some(key =>
-          (item[key] ?? '') !== (saved[key] ?? ''))
-      })
-      const costLinkSignature = (line: DraftLabor | DraftMaterial) => JSON.stringify([
-        line.packageId, line.equipmentNumber || '',
-        ...('hours' in line ? [line.role, line.time, line.hours] : [line.part, line.quantity]),
-      ])
-      const missingCostEquipment = [
-        [input.laborLines, record.laborLines], [input.materialLines, record.materialLines],
-      ].some(([sent, received]) => {
-        if (!sent?.some(line => line.equipmentNumber)) return false
-        return JSON.stringify(sent.map(costLinkSignature).sort()) !==
-          JSON.stringify((received ?? []).map(costLinkSignature).sort())
-      })
       const previousMaterials: DraftMaterial[] = savedSnapshot ? JSON.parse(savedSnapshot).materialLines ?? [] : []
-      const missingSellingPrices = missingMaterialSellingPrices(
-        input.materialLines ?? [], record.materialLines ?? [], previousMaterials)
-      if (missingDetails || missingAssignments || missingCustomDescriptions || missingCostEquipment || missingSellingPrices) {
-        setDraftVersion(record.version); setDraftNumber(record.number || '')
-        setSubmitted(record.status === 126110002)
-        setExportDelivery(record.exportDelivery ?? undefined)
-        if (missingSellingPrices) throw new Error(language === 'fr'
-          ? 'Impossible de confirmer les coûts unitaires et les prix de vente enregistrés. L’enregistrement a peut-être réussi et vos modifications restent à l’écran. Ne réessayez pas et ne rechargez pas; contactez votre administrateur.'
-          : 'Could not verify the saved unit costs and selling prices. The save may have completed and your edits remain on screen. Do not retry or reload; contact your administrator.')
-        if (missingCostEquipment) throw new Error(language === 'fr'
-          ? 'Le serveur n’a pas conservé les équipements des coûts personnalisés. Vos lignes restent à l’écran. Déployez le schéma et le plug-in de brouillon mis à jour.'
-          : 'The server did not retain custom-cost equipment assignments. Your rows remain on screen. Deploy the updated schema and draft plugin.')
-        if (missingCustomDescriptions) throw new Error(language === 'fr'
-          ? 'Le serveur n’a pas conservé le nom ou la portée du forfait personnalisé. Vos textes restent à l’écran. Contactez votre administrateur pour déployer le plug-in de brouillon mis à jour.'
-          : 'The server did not retain the custom package name or scope. Your text remains on screen. Contact your administrator to deploy the updated draft plugin.')
-        if (missingAssignments) throw new Error(language === 'fr'
-          ? 'Le serveur n’a pas conservé les affectations d’équipements des forfaits. Vos sélections restent à l’écran. La tarification enregistrée ne correspond pas à ces sélections : contactez votre administrateur pour déployer les deux plug-ins mis à jour.'
-          : 'The server did not retain package equipment assignments. Your selections remain on screen. Saved pricing does not match these selections: contact your administrator to deploy both updated plugins.')
-        throw new Error(language === 'fr'
-          ? 'Le devis a été enregistré, mais le serveur n’a pas conservé les détails des équipements non répertoriés. Vos détails restent à l’écran. Conservez le fichier Excel et contactez votre administrateur pour déployer le plug-in de brouillon mis à jour et récupérer les détails.'
-          : 'The draft was saved, but the server did not retain unlisted equipment details. Your details remain on screen. Keep the Excel file and contact your administrator to deploy the updated draft plugin and recover the details.')
+
+      const verifySavedRecord = (record: DraftRecord) => {
+        const missingDetails = input.equipment.filter((item) => !item.matched).some((item) => {
+          const saved = record.equipment.find((row) => row.number === item.number && !row.matched)
+          return !saved || (item.name && saved.name !== item.name) || (item.location && saved.location !== item.location) ||
+            (item.oem && saved.oem !== item.oem) || (item.age != null && saved.age !== item.age) ||
+            (item.customer && saved.customer !== item.customer)
+        })
+        const missingAssignments = input.packages.some((item) => {
+          const saved = record.packages.find((row) => row.id === item.id)
+          if (!saved) return true
+          return item.equipmentNumbers == null ? saved.equipmentNumbers != null
+            : saved.equipmentNumbers == null || saved.equipmentNumbers.length !== item.equipmentNumbers.length ||
+              item.equipmentNumbers.some((number) => !saved.equipmentNumbers?.includes(number))
+        })
+        const missingCustomDescriptions = input.packages.filter(item => item.isCustom).some(item => {
+          const saved = record.packages.find((row) => row.id === item.id)
+          return !saved || (['nameEn', 'nameFr', 'scopeEn', 'scopeFr'] as const).some(key =>
+            (item[key] ?? '') !== (saved[key] ?? ''))
+        })
+        const costLinkSignature = (line: DraftLabor | DraftMaterial) => JSON.stringify([
+          line.packageId, line.equipmentNumber || '',
+          ...('hours' in line ? [line.role, line.time, line.hours] : [line.part, line.quantity]),
+        ])
+        const missingCostEquipment = [
+          [input.laborLines, record.laborLines], [input.materialLines, record.materialLines],
+        ].some(([sent, received]) => {
+          if (!sent?.some(line => line.equipmentNumber)) return false
+          return JSON.stringify(sent.map(costLinkSignature).sort()) !==
+            JSON.stringify((received ?? []).map(costLinkSignature).sort())
+        })
+        const missingSellingPrices = missingMaterialSellingPrices(
+          input.materialLines ?? [], record.materialLines ?? [], previousMaterials)
+        if (missingDetails || missingAssignments || missingCustomDescriptions || missingCostEquipment || missingSellingPrices) {
+          setDraftVersion(record.version); setDraftNumber(record.number || '')
+          setSubmitted(record.status === 126110002)
+          setExportDelivery(record.exportDelivery ?? undefined)
+          if (missingSellingPrices) throw new Error(language === 'fr'
+            ? 'Impossible de confirmer les coûts unitaires et les prix de vente enregistrés. L’enregistrement a peut-être réussi et vos modifications restent à l’écran. Ne réessayez pas et ne rechargez pas; contactez votre administrateur.'
+            : 'Could not verify the saved unit costs and selling prices. The save may have completed and your edits remain on screen. Do not retry or reload; contact your administrator.')
+          if (missingCostEquipment) throw new Error(language === 'fr'
+            ? 'Le serveur n’a pas conservé les équipements des coûts personnalisés. Vos lignes restent à l’écran. Déployez le schéma et le plug-in de brouillon mis à jour.'
+            : 'The server did not retain custom-cost equipment assignments. Your rows remain on screen. Deploy the updated schema and draft plugin.')
+          if (missingCustomDescriptions) throw new Error(language === 'fr'
+            ? 'Le serveur n’a pas conservé le nom ou la portée du forfait personnalisé. Vos textes restent à l’écran. Contactez votre administrateur pour déployer le plug-in de brouillon mis à jour.'
+            : 'The server did not retain the custom package name or scope. Your text remains on screen. Contact your administrator to deploy the updated draft plugin.')
+          if (missingAssignments) throw new Error(language === 'fr'
+            ? 'Le serveur n’a pas conservé les affectations d’équipements des forfaits. Vos sélections restent à l’écran. La tarification enregistrée ne correspond pas à ces sélections : contactez votre administrateur pour déployer les deux plug-ins mis à jour.'
+            : 'The server did not retain package equipment assignments. Your selections remain on screen. Saved pricing does not match these selections: contact your administrator to deploy both updated plugins.')
+          throw new Error(language === 'fr'
+            ? 'Le devis a été enregistré, mais le serveur n’a pas conservé les détails des équipements non répertoriés. Vos détails restent à l’écran. Conservez le fichier Excel et contactez votre administrateur pour déployer le plug-in de brouillon mis à jour et récupérer les détails.'
+            : 'The draft was saved, but the server did not retain unlisted equipment details. Your details remain on screen. Keep the Excel file and contact your administrator to deploy the updated draft plugin and recover the details.')
+        }
       }
-      if (submit && record.status !== 126110002 && !record.exportDelivery) throw new Error(language === 'fr'
-        ? 'La soumission n’a pas été confirmée par le serveur. Rechargez le devis avant de réessayer.'
-        : 'Submission was not confirmed by the server. Reload the estimate before retrying.')
+
+      let record: DraftRecord
+      if (submit) {
+        const saved = await draftOperation(input)
+        verifySavedRecord(saved)
+        applyDraft(saved)
+        const [{ createSavedEstimatePdf }, { blobToBase64 }] = await Promise.all([
+          import('./data/estimatePdfDocument'),
+          import('./data/estimateShare'),
+        ])
+        const pdf = await createSavedEstimatePdf(saved, language, true)
+        const attachmentBase64 = await blobToBase64(pdf.blob)
+        if (attachmentBase64.length > MAX_SUBMISSION_PDF_BASE64_CHARS)
+          throw new Error(language === 'fr'
+            ? 'Le PDF dépasse la limite de taille pour la soumission. Réduisez la demande avant de réessayer.'
+            : 'The PDF exceeds the submission size limit. Reduce the request before retrying.')
+        const submissionInput: DraftRecord = {
+          ...input, mode: 'submit', version: saved.version,
+          submissionPdf: { filename: pdf.filename, attachmentBase64 },
+        }
+        serializeDraft(submissionInput, MAX_SUBMISSION_BYTES)
+        record = await draftOperation(submissionInput)
+        verifySavedRecord(record)
+      } else {
+        record = await draftOperation(input)
+        verifySavedRecord(record)
+      }
+      if (submit && !record.exportDelivery && record.status !== 126110002) throw new Error(language === 'fr'
+        ? 'La soumission avec PDF n’a pas été mise en file d’attente. Rechargez le devis avant de réessayer.'
+        : 'The PDF submission was not queued. Reload the estimate before retrying.')
       applyDraft(record); setDraftNotice(record.exportDelivery
         ? `${submissionDeliveryMessage(record.exportDelivery.state, language)} ${record.number || record.id}`
         : `${submit ? language === 'fr' ? 'Devis soumis' : 'Estimate submitted' : dt.saved}: ${record.number || record.id}`)

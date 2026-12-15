@@ -4,13 +4,14 @@ import type { Market } from './data/estimateQuery'
 import type { CostRate } from './data/packageCosts'
 import { getPartCatalog, type CatalogResult } from './data/partCatalogRepository'
 import { MaterialPartSelect } from './MaterialPartSelect'
-import { calculateCustomMaterialTotal, isUnlistedKone, materialEntryError, validCatalogUnitAmount } from './data/customMaterialCosts'
+import { calculateCustomMaterialTotal, hasSellingPriceOverride, isUnlistedKone, materialEntryError, validCatalogUnitAmount } from './data/customMaterialCosts'
 import { LABOR_COLUMNS, editLaborGridHours, laborGridCost, laborGridRows } from './data/laborGrid'
 import type { RequestInputs } from './RequestFields'
 import { CustomCostExcelUpload } from './CustomCostExcelUpload'
 import { MAX_DRAFT_CHILD_OPERATIONS } from './data/draftContract'
 import { FieldError } from './FieldError'
 import { roundDecimal } from './data/decimalRounding'
+import { decimalInputDisplay } from './data/numberDisplay'
 
 type Props = {
   language: 'en' | 'fr'
@@ -41,6 +42,7 @@ export function CustomCostLines({ language, labor, materials, setLabor, setMater
   const [capabilityState, setCapabilityState] = useState<{ market: Market; result?: CatalogResult; error?: string }>()
   const [catalogAttempt, setCatalogAttempt] = useState(0)
   const [editedMaterialAmounts, setEditedMaterialAmounts] = useState<ReadonlySet<string>>(() => new Set())
+  const [focusedAmount, setFocusedAmount] = useState<{ id: string; text: string; edited: boolean }>()
   const hasCatalogLines = materials.some(line => line.pricingSource !== 'package' && line.partType != null)
   useEffect(() => {
     if (!enabled || !hasCatalogLines) return
@@ -59,12 +61,12 @@ export function CustomCostLines({ language, labor, materials, setLabor, setMater
   const importRevision = useMemo(() => ({ labor, materials, requestInputs }), [labor, materials, requestInputs])
   const activeEquipment = packages.find(p => p.id === activePackageId)?.equipmentNumbers ?? []
   const money = (amount: number | undefined) => amount == null ? (fr ? 'Indisponible' : 'Unavailable') :
-    `${amount.toLocaleString(fr ? 'fr-CA' : 'en-US', { minimumFractionDigits: 2, maximumFractionDigits: 10 })}${currency ? ` ${currency}` : ''}`
+    `${amount.toLocaleString(fr ? 'fr-CA' : 'en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}${currency ? ` ${currency}` : ''}`
   function equipmentField(line: DraftLabor | DraftMaterial, update: (number: string) => void) {
     const numbers = packages.find(p => p.id === line.packageId)?.equipmentNumbers ?? []
     return <select className="text-input" aria-label={fr ? 'Numéro d’équipement' : 'Equipment Number'}
       value={line.equipmentNumber ?? ''} disabled={locked} onChange={event => update(event.target.value)}>
-      <option value="">{fr ? 'Répartir sur le forfait' : 'Share across package'}</option>
+      <option value="">{fr ? 'Répartir sur le forfait' : 'Shared Across Package'}</option>
       {line.equipmentNumber && !numbers.includes(line.equipmentNumber) &&
         <option value={line.equipmentNumber}>{line.equipmentNumber} ({fr ? 'non affecté' : 'not assigned'})</option>}
       {numbers.map(number => <option key={number} value={number}>{number}</option>)}
@@ -142,7 +144,7 @@ export function CustomCostLines({ language, labor, materials, setLabor, setMater
       <h3>{fr ? 'Matériaux' : 'Materials'} ({visibleMaterials.length})</h3>
       <p className="field-help">{fr
         ? 'Numéro d’équipement facultatif : laissez « Répartir sur le forfait » pour appliquer ce matériau à tous les équipements du forfait.'
-        : 'Equipment Number is optional. Leave “Share across package” selected to apply this material across the package.'}</p>
+        : 'Equipment Number is optional. Leave “Shared Across Package” selected to apply this material across the package.'}</p>
       {enabled && hasCatalogLines && !capability?.available && <div className="draft-notice" role="status">
         <p>{!catalogState ? (fr ? 'Vérification du catalogue de pièces…' : 'Checking spare-parts catalog…')
           : fr ? 'Catalogue indisponible. La saisie manuelle Non-KONE reste disponible.'
@@ -172,16 +174,13 @@ export function CustomCostLines({ language, labor, materials, setLabor, setMater
             const requiresCost = !packagePriced && (line.partType !== 'kone' || preciseCost)
             const catalogCost = line.catalogDetails ? line.catalogDetails.unitCost : line.unitCost
             const catalogPrice = line.unitPrice
-            const sellPrice = line.sellingPrice ?? catalogPrice
             const unitCostErrorId = `material-unit-cost-${line.id}`
             const sellPriceErrorId = `material-sell-price-${line.id}`
-            const sellPriceRequired = !!line.catalogPartId || unlistedKone || line.partType === 'non-kone'
             const sellPriceError = (showValidationErrors || editedMaterialAmounts.has(sellPriceErrorId)) &&
-              (sellPriceRequired ? !validCatalogUnitAmount(sellPrice)
-                : line.sellingPrice != null && !validCatalogUnitAmount(line.sellingPrice))
-            const unitCostError = (showValidationErrors || editedMaterialAmounts.has(unitCostErrorId)) && requiresCost &&
-              (preciseCost ? !validCatalogUnitAmount(line.unitCost)
-                : !Number.isFinite(line.unitCost) || line.unitCost <= 0 || line.unitCost > 1000000000)
+              hasSellingPriceOverride(line) && !validCatalogUnitAmount(line.sellingPrice)
+            const unitCostInvalid = requiresCost && (preciseCost ? !validCatalogUnitAmount(line.unitCost)
+              : !Number.isFinite(line.unitCost) || line.unitCost <= 0 || line.unitCost > 1000000000)
+            const unitCostError = (showValidationErrors || editedMaterialAmounts.has(unitCostErrorId)) && unitCostInvalid
             const materialFieldError = !!(descriptionError || partError || quantityError || unitCostError || sellPriceError)
             const partTypeSelection = packagePriced ? 'package'
               : line.partType === 'kone' ? 'kone'
@@ -207,8 +206,8 @@ export function CustomCostLines({ language, labor, materials, setLabor, setMater
               ? fr ? 'Saisissez un coût unitaire positif (maximum 1 000 000 000 et 10 décimales).'
                 : 'Enter a positive unit cost (maximum 1,000,000,000 and 10 decimal places).'
               : fr ? 'Saisissez un coût unitaire positif.' : 'Enter a positive unit cost.'
-            const sellPriceErrorMessage = fr ? 'Saisissez un prix de vente unitaire positif (maximum 1 000 000 000 et 10 décimales).'
-              : 'Enter a positive unit sell price (maximum 1,000,000,000 and 10 decimal places).'
+            const sellPriceErrorMessage = fr ? 'Saisissez un prix de vente unitaire positif ou nul (maximum 1 000 000 000 et 10 décimales).'
+              : 'Enter a zero or positive unit sell price (maximum 1,000,000,000 and 10 decimal places).'
             return <tr key={line.id} className="custom-material-row" aria-label={`${fr ? 'Matériau' : 'Material'} ${index + 1}`}>
               <td>{equipmentField(line, equipmentNumber => update({ equipmentNumber }))}
                 {packageField(line.id, line.packageId, packageId => update({ packageId }))}
@@ -255,16 +254,27 @@ export function CustomCostLines({ language, labor, materials, setLabor, setMater
                 value={line.catalogPartId ? money(catalogPrice ?? undefined) : (fr ? 'Sans objet' : 'Not applicable')} /></td>
               <td>{packagePriced ? <span>{fr ? 'Inclus au forfait' : 'Included in package'}</span> :
                 <input className="text-input" type="number" aria-label={fr ? 'Coût unitaire' : 'Unit cost'} required
-                  min={preciseCost ? 0.0000000001 : 0.01} max={1000000000} step={preciseCost ? 'any' : '0.01'}
-                  value={line.unitCost || ''} disabled={locked} aria-invalid={!!unitCostError}
+                  min={0} max={1000000000} step={preciseCost ? 'any' : '0.01'}
+                  ref={input => input?.setCustomValidity(unitCostInvalid ? unitCostErrorMessage : '')}
+                  value={focusedAmount?.id === unitCostErrorId
+                    ? focusedAmount.text
+                    : line.unitCost ? decimalInputDisplay(String(line.unitCost)) : ''}
+                  disabled={locked} aria-invalid={!!unitCostError}
                   aria-describedby={unitCostError ? `${unitCostErrorId}-error` : undefined}
                   readOnly={line.catalogPartId ? !line.catalogDetails : line.partType === 'kone' && !unlistedKone}
+                  onFocus={() => setFocusedAmount({
+                    id: unitCostErrorId, text: line.unitCost ? decimalInputDisplay(String(line.unitCost)) : '', edited: false,
+                  })}
                   onBlur={event => {
                     const value = Number(event.target.value)
-                    if (value > 0 && value <= 1000000000)
+                    if (focusedAmount?.id === unitCostErrorId && focusedAmount.edited && value > 0 && value <= 1000000000)
                       updateAmount(unitCostErrorId, { unitCost: roundDecimal(event.target.value, 10) })
+                    setFocusedAmount(undefined)
                   }}
-                  onChange={event => updateAmount(unitCostErrorId, { unitCost: Number(event.target.value) })} />}
+                  onChange={event => {
+                    setFocusedAmount({ id: unitCostErrorId, text: event.target.value, edited: true })
+                    updateAmount(unitCostErrorId, { unitCost: Number(event.target.value) })
+                  }} />}
                 {!packagePriced && <FieldError id={unitCostErrorId} message={unitCostError ? unitCostErrorMessage : undefined} />}
                 {!locked && line.catalogPartId && !line.catalogDetails && <p className="field-help">{fr
                   ? 'Sélectionnez de nouveau la pièce pour modifier son coût.'
@@ -275,19 +285,27 @@ export function CustomCostLines({ language, labor, materials, setLabor, setMater
               </td>
               <td>{!packagePriced && (preciseCost || line.partType === 'non-kone')
                 ? <><input className="text-input" type="number" aria-label={sellPriceLabel}
-                  required={sellPriceRequired} min={0.0000000001} max={1000000000} step="any" disabled={locked}
+                  min={0} max={1000000000} step="any" disabled={locked}
                   aria-invalid={sellPriceError} aria-describedby={[
                     sellPriceError && `${sellPriceErrorId}-error`, unlistedKone && `${sellPriceErrorId}-help`,
                   ].filter(Boolean).join(' ') || undefined}
-                  value={line.sellingPrice == null
-                    ? (validCatalogUnitAmount(catalogPrice) ? catalogPrice : sellPriceRequired ? 0 : '')
-                    : line.sellingPrice}
+                  value={focusedAmount?.id === sellPriceErrorId
+                    ? focusedAmount.text
+                    : decimalInputDisplay(String(line.sellingPrice ?? 0))}
+                  onFocus={() => setFocusedAmount({
+                    id: sellPriceErrorId, text: decimalInputDisplay(String(line.sellingPrice ?? 0)), edited: false,
+                  })}
                   onBlur={event => {
                     const value = Number(event.target.value)
-                    if (line.sellingPrice != null && value > 0 && value <= 1000000000)
+                    if (focusedAmount?.id === sellPriceErrorId && focusedAmount.edited && line.sellingPrice != null && value > 0 && value <= 1000000000)
                       updateAmount(sellPriceErrorId, { sellingPrice: roundDecimal(event.target.value, 10) })
+                    setFocusedAmount(undefined)
                   }}
-                  onChange={event => updateAmount(sellPriceErrorId, { sellingPrice: event.target.value === '' ? undefined : Number(event.target.value) })} />
+                  onChange={event => {
+                    const value = event.target.value === '' ? 0 : Number(event.target.value)
+                    setFocusedAmount({ id: sellPriceErrorId, text: event.target.value, edited: true })
+                    updateAmount(sellPriceErrorId, { sellingPrice: value === 0 ? undefined : value })
+                  }} />
                   {unlistedKone && <p id={`${sellPriceErrorId}-help`} className="field-help">{fr
                     ? 'Avant la majoration KONE de 10 %.' : 'Before the 10% KONE markup.'}</p>}
                   {line.partType === 'non-kone' && <p className="field-help">{fr

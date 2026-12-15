@@ -6,6 +6,7 @@
 // Models
 export * as CommonModels from './models/CommonModels';
 export * as Re_DraftEstimateModel from './models/Re_DraftEstimateModel';
+export * as Re_EstimateExportModel from './models/Re_EstimateExportModel';
 export * as Re_appuserpreferencesModel from './models/Re_appuserpreferencesModel';
 export * as Re_bandmatrixesModel from './models/Re_bandmatrixesModel';
 export * as Re_branchsModel from './models/Re_branchsModel';
@@ -40,6 +41,7 @@ export * as TransactioncurrenciesModel from './models/TransactioncurrenciesModel
 
 // Services
 export * from './services/Re_DraftEstimateService';
+export * from './services/Re_EstimateExportService';
 export * from './services/Re_appuserpreferencesService';
 export * from './services/Re_bandmatrixesService';
 export * from './services/Re_branchsService';

@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { decimalInputDisplay } from './data/numberDisplay'
 import { calculateBillingPayments } from './data/billingPayments'
-import { statedRateError } from './data/requestValidation'
+import { leadSourceDefaults, leadSourceFieldKeys, leadSourceValidationErrors, leadSourceValues, requiredRequestDetailKeys, statedRateError } from './data/requestValidation'
 import { getDraftChoices } from './data/draftChoiceRepository'
 import { choiceOptionsForField, type DraftChoices } from './data/draftChoices'
 import { ChoiceSelect } from './ChoiceSelect'
@@ -22,7 +22,9 @@ type Field = {
 }
 
 const requestFields = [
-  { key: 're_supervisor', en: "Supervisor's Name / ID", fr: 'Nom / ID du superviseur' },
+  { key: 're_leadsource', en: 'Lead Source', fr: 'Source de piste', choice: true },
+  { key: 're_leadcontactname', en: 'Lead Source Name', fr: 'Nom de la source de piste', maxLength: 100 },
+  { key: 're_leadsourceemail', en: 'Lead Source Email', fr: 'Courriel de la source de piste', type: 'email', maxLength: 254 },
   { key: 're_workcenterrequest', en: 'Work-centre request', fr: 'Centre de travail demandé', choice: true },
   { key: 're_numberoftechs', en: 'Number of technicians', fr: 'Nombre de techniciens', type: 'number', integer: true, max: 3 },
   { key: 're_hasbeenapproved', en: 'Has it been approved?', fr: 'Déjà approuvé ?', choice: true },
@@ -41,14 +43,17 @@ const costFields = [
   { key: 're_timecategory', en: 'Labor time category', fr: 'Catégorie de temps de travail', choice: true },
   { key: 're_additionallaborhours', en: 'Additional labor hours', fr: 'Heures de travail supplémentaires', type: 'number' },
   { key: 're_additionalmaterial', en: 'Additional material ($)', fr: 'Matériaux supplémentaires ($)', type: 'number' },
-  { key: 're_additionalmiscellaneous', en: 'Additional miscellaneous ($)', fr: 'Frais divers supplémentaires ($)', type: 'number' },
+  { key: 're_additionalmiscellaneous', en: 'Misc/Permit/Expenses ($)', fr: 'Divers / permis / dépenses ($)', type: 'number' },
   { key: 're_additionalscope', en: 'Additional scope', fr: 'Portée supplémentaire', type: 'textarea' },
+] as const satisfies readonly Field[]
+
+const taxFreightFields = [
+  { key: 're_usetax', en: 'Use tax (%)', fr: 'Taxe d’utilisation (%)', type: 'number', percent: true },
+  { key: 're_freight', en: 'Freight (%)', fr: 'Fret (%)', type: 'number', percent: true },
 ] as const satisfies readonly Field[]
 
 const pricingFields = [
   { key: 're_konesparessalespricevk13', en: 'KONE spares sales price (VK13, custom estimates only)', fr: 'Prix de vente des pièces KONE (VK13, devis personnalisés uniquement)', type: 'number' },
-  { key: 're_usetax', en: 'Use tax (%)', fr: 'Taxe d’utilisation (%)', type: 'number', percent: true },
-  { key: 're_freight', en: 'Freight (%)', fr: 'Fret (%)', type: 'number', percent: true },
   { key: 're_sellprice', en: 'Sell price ($, entered proposal price)', fr: 'Prix de vente ($, prix proposé saisi)', type: 'number' },
   { key: 're_billingplan', en: 'Billing plan', fr: 'Plan de facturation', choice: true },
   { key: 're_margincomments', en: 'Comments on booked vs recommended margin', fr: 'Commentaires sur la marge prévue et recommandée', type: 'textarea' },
@@ -62,7 +67,7 @@ const partnerFields = [
   { key: 're_notesforcttteam', en: 'Notes for CTT team', fr: 'Notes pour l’équipe CTT', type: 'textarea' },
 ] as const satisfies readonly Field[]
 
-type InputKey = (typeof requestFields | typeof costFields | typeof pricingFields | typeof partnerFields)[number]['key']
+type InputKey = (typeof requestFields | typeof costFields | typeof taxFreightFields | typeof pricingFields | typeof partnerFields)[number]['key']
 export type RequestInputs = Partial<Record<InputKey, string>>
 
 const choiceKeys = [...requestFields, ...costFields, ...pricingFields]
@@ -92,24 +97,32 @@ function useDraftChoices(enabled: boolean) {
   return { ...result, retry: () => { setResult(undefined); setAttempt((n) => n + 1) } }
 }
 
-export function RequestFields({ stage, language, value, onChange, readOnly = false, custom = false, currency, errors = {} }: {
-  stage: 'request' | 'cost' | 'pricing' | 'partner' | 'labortime'
+export function RequestFields({ stage, language, value, onChange, readOnly = false, currency, errors = {},
+  marginJustificationRequired = false, requestorName = '', requestorEmail = '', requestorError, onRetryRequestor }: {
+  stage: 'request' | 'cost' | 'taxfreight' | 'pricing' | 'partner' | 'labortime'
   language: 'en' | 'fr'
   value: RequestInputs
   onChange: (key: InputKey, value: string) => void
   readOnly?: boolean
-  custom?: boolean
   currency?: string
   errors?: Record<string, string | undefined>
+  marginJustificationRequired?: boolean
+  requestorName?: string
+  requestorEmail?: string
+  requestorError?: string
+  onRetryRequestor?: () => void
 }) {
   const [focusedKey, setFocusedKey] = useState<InputKey>()
+  const [focusedNumberText, setFocusedNumberText] = useState('')
   const fields: readonly (Omit<Field, 'key'> & { key: InputKey })[] = {
-    request: requestFields, cost: costFields, pricing: pricingFields, partner: partnerFields,
+    request: requestFields, cost: costFields, taxfreight: taxFreightFields, pricing: pricingFields, partner: partnerFields,
     labortime: costFields.filter((field) => field.key === 're_timecategory'),
   }[stage]
   const hasChoices = fields.some((field) => field.choice)
   const choices = useDraftChoices(hasChoices)
   const fr = language === 'fr'
+  const leadErrors = leadSourceValidationErrors(value, language)
+  const isSalesLeadRep = value.re_leadsource === leadSourceValues.salesLeadRep
   const downPaymentPercent = billingDownPaymentPercent[value.re_billingplan ?? '']
   let paymentDetails: ReactNode
   if (stage === 'pricing' && value.re_billingplan) {
@@ -155,23 +168,52 @@ export function RequestFields({ stage, language, value, onChange, readOnly = fal
           <button type="button" className="button secondary" onClick={choices.retry}>{fr ? 'Réessayer' : 'Retry'}</button>
         </div>}
       </div>}
-      {fields.filter((field) => field.key !== 're_konesparessalespricevk13' || custom).map((field) => {
+      {fields.filter((field) => field.key !== 're_konesparessalespricevk13').map((field) => {
         const id = `request-${field.key}`
         const key = field.key
-        const label = language === 'fr' ? field.fr : field.en
+        if ((key === 're_leadcontactname' || key === 're_leadsourceemail') && !value.re_leadsource) return null
+        const sourceName = value.re_leadsource === leadSourceValues.salesLeadRep
+          ? (fr ? 'Nom du demandeur de réparation' : 'Repair Requestor Name')
+          : value.re_leadsource === leadSourceValues.supervisor
+            ? (fr ? 'Nom du superviseur' : 'Supervisor Name')
+            : value.re_leadsource === leadSourceValues.technician
+              ? (fr ? 'Nom du technicien' : 'Technician Name') : field.en
+        const sourceEmail = value.re_leadsource === leadSourceValues.salesLeadRep
+          ? (fr ? 'Courriel du demandeur de réparation' : 'Repair Requestor Email')
+          : value.re_leadsource === leadSourceValues.supervisor
+            ? (fr ? 'Courriel du superviseur' : 'Supervisor Email')
+            : value.re_leadsource === leadSourceValues.technician
+              ? (fr ? 'Courriel du technicien' : 'Technician Email') : field.en
+        const label = key === 're_leadcontactname' ? sourceName
+          : key === 're_leadsourceemail' ? sourceEmail
+            : language === 'fr' ? field.fr : field.en
         const rateField = key === 're_statedlaborrate'
         const taxOrFreight = key === 're_usetax' || key === 're_freight'
-        const error = errors[id] ?? (rateField ? statedRateError(value[key], language) : undefined)
-        const required = ['re_proposallanguage', 're_timecategory', 're_billingplan'].includes(key)
+        const error = errors[id] ?? (key === 're_leadsource' || key === 're_leadcontactname' || key === 're_leadsourceemail'
+          ? leadErrors[key] : rateField ? statedRateError(value[key], language) : undefined)
+        const required = requiredRequestDetailKeys.some(requiredKey => requiredKey === key)
+          || leadSourceFieldKeys.some(leadKey => leadKey === key)
+          || key === 're_timecategory' || key === 're_billingplan' || key === 're_sellprice'
+          || key === 're_margincomments' && marginJustificationRequired
         return (
           <div className="field-label" key={key}>
             <label htmlFor={id}>{label}{required && <span className="required">*</span>}</label>
             <FieldError id={id} message={error} />
             {field.choice ? <ChoiceSelect id={id} language={language} value={value[key] ?? ''}
               options={choices.choices?.[key] ? choiceOptionsForField(key, choices.choices[key]) : undefined}
-              onChange={(next) => onChange(key, next)} readOnly={readOnly} error={error} required={required} />
+              onChange={(next) => {
+                onChange(key, next)
+                if (key === 're_leadsource') {
+                  const defaults = leadSourceDefaults(next, { name: requestorName, email: requestorEmail })
+                  onChange('re_leadcontactname', defaults.re_leadcontactname)
+                  onChange('re_leadsourceemail', defaults.re_leadsourceemail)
+                }
+              }} readOnly={readOnly} error={error} required={required} />
             : field.type === 'textarea' ? (
               <textarea id={id} className="text-input request-textarea" value={value[key] ?? ''}
+                aria-required={required}
+                aria-invalid={error ? true : undefined}
+                aria-describedby={error ? `${id}-error` : undefined}
                 onChange={(event) => onChange(key, event.target.value)} readOnly={readOnly} />
             ) : (
               <input id={id} className="text-input" type={field.type ?? 'text'}
@@ -182,12 +224,30 @@ export function RequestFields({ stage, language, value, onChange, readOnly = fal
                 max={field.percent ? 100 : field.max}
                 step={field.type === 'number' ? field.integer ? 1 : 'any' : undefined}
                 maxLength={field.maxLength ?? (field.type ? undefined : 100)}
-                readOnly={readOnly}
-                value={field.type === 'number' && !field.integer && focusedKey !== key
-                  ? decimalInputDisplay(value[key] ?? '') : value[key] ?? ''}
-                onFocus={() => setFocusedKey(key)} onBlur={() => setFocusedKey(undefined)}
-                onChange={(event) => onChange(key, event.target.value)} />
+                readOnly={readOnly || (key === 're_leadcontactname' || key === 're_leadsourceemail') && isSalesLeadRep}
+                value={field.type === 'number' && !field.integer
+                  ? focusedKey === key ? focusedNumberText : decimalInputDisplay(value[key] ?? '')
+                  : value[key] ?? ''}
+                onFocus={(event) => {
+                  const control = event.currentTarget
+                  setFocusedKey(key)
+                  if (field.type === 'number' && !field.integer)
+                    setFocusedNumberText(decimalInputDisplay(value[key] ?? ''))
+                  if (field.type === 'number' && !field.integer)
+                    queueMicrotask(() => control.select())
+                }}
+                onBlur={() => { setFocusedKey(undefined); setFocusedNumberText('') }}
+                onChange={(event) => {
+                  if (field.type === 'number' && !field.integer && focusedKey === key)
+                    setFocusedNumberText(event.target.value)
+                  onChange(key, event.target.value)
+                }} />
             )}
+            {key === 're_leadsource' && <p className="field-help">
+              {fr
+                ? 'Sélectionnez une source pour afficher les champs obligatoires de nom et de courriel.'
+                : 'Select a source to reveal the required name and email fields.'}
+            </p>}
             {key === 're_billingplan' && paymentDetails}
             {taxOrFreight && <p className="field-help" id={`${id}-help`}>
               {fr
@@ -200,6 +260,15 @@ export function RequestFields({ stage, language, value, onChange, readOnly = fal
           </div>
         )
       })}
+      {stage === 'request' && isSalesLeadRep && requestorError && <div className="field-label choice-state">
+        <p className="error-box" role="alert">
+          {fr ? 'Impossible de charger le nom et le courriel du demandeur.' : 'Could not load the requestor name and email.'}
+          {' '}{requestorError}
+          {onRetryRequestor && <button type="button" className="button secondary" onClick={onRetryRequestor}>
+            {fr ? 'Réessayer' : 'Retry'}
+          </button>}
+        </p>
+      </div>}
     </div>
   )
 }

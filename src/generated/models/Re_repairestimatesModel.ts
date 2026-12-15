@@ -88,6 +88,12 @@ export const Re_repairestimatesre_hasbeenapproved = {
   126110002: 'Unknown'
 } as const;
 export type Re_repairestimatesre_hasbeenapproved = keyof typeof Re_repairestimatesre_hasbeenapproved;
+export const Re_repairestimatesre_leadsource = {
+  126110000: 'Sales Lead/Rep',
+  126110001: 'Supervisor',
+  126110002: 'Technician'
+} as const;
+export type Re_repairestimatesre_leadsource = keyof typeof Re_repairestimatesre_leadsource;
 export const Re_repairestimatesre_jobtypeband = {
   126110000: 'High',
   126110001: 'Medium',
@@ -240,6 +246,10 @@ export interface Re_repairestimatesBase {
   re_konesparessalespricevk13?: number;
   re_laborcost?: number;
   re_languagelocale?: string;
+  re_leadsource?: Re_repairestimatesre_leadsource;
+  readonly re_leadsourcename?: string;
+  re_leadcontactname?: string;
+  re_leadsourceemail?: string;
   re_margincomments?: string;
   "re_MarginGroup@odata.bind"?: string;
   "re_MarginRule@odata.bind"?: string;

@@ -5,6 +5,8 @@ import { roundDecimal } from './decimalRounding.ts'
 
 export type CustomCostKind = 'labor' | 'material'
 
+export const SHARED_ACROSS_PACKAGE = 'Shared Across Package'
+
 export const CUSTOM_COST_EXCEL_HEADERS: Record<CustomCostKind, readonly string[]> = {
   labor: ['Equipment Number', 'Mechanic ST', 'Mechanic DT', 'Helper ST', 'Helper DT', 'Adjuster ST', 'Adjuster DT'],
   material: ['Equipment Number', 'Material Description', 'Vendor Name', 'Part Mfg', 'Part #', 'Quantity', 'Unit Cost', 'Unit Sell Price', 'Unlisted Part'],
@@ -40,6 +42,11 @@ function equipmentNumber(cell: Cell, language: Language, row: number, label = 'E
       `Ligne ${row} : enregistrez ${label} comme texte pour préserver sa valeur exacte.`)
   if (/^0+$/.test(cell.numFmt)) return String(value).padStart(cell.numFmt.length, '0')
   return String(value)
+}
+
+function normalizeEquipmentNumber(value: string): string {
+  if (value.trim().toLowerCase() === SHARED_ACROSS_PACKAGE.toLowerCase()) return ''
+  return value
 }
 
 function numberValue(value: string, language: Language, row: number, label: string, max: number, required: boolean): number {
@@ -170,11 +177,11 @@ function laborRows(sheet: Worksheet, positions: Map<string, number>, language: L
     if (rowNumber === 1) return
     const values = roles.map(({ header }) => cellText(row.getCell(positions.get(header)!), language, rowNumber))
     if (values.every((value) => !value || value === '0')) return
-    const number = equipmentNumber(row.getCell(equipmentColumn), language, rowNumber)
-    if (!number || /\s/.test(number) || number.length > 20)
+    const number = normalizeEquipmentNumber(equipmentNumber(row.getCell(equipmentColumn), language, rowNumber))
+    if (number !== '' && (!number || /\s/.test(number) || number.length > 20))
       fail(language, `Row ${rowNumber}: Equipment Number is required, must contain no whitespace and allow at most 20 characters.`,
         `Ligne ${rowNumber} : Equipment Number est requis, sans espace et avec 20 caractères maximum.`)
-    if (!allowedEquipment.includes(number))
+    else if (number !== '' && !allowedEquipment.includes(number))
       fail(language, `Row ${rowNumber}: Equipment Number "${number}" is not in the selected package.`,
         `Ligne ${rowNumber} : Equipment Number "${number}" ne fait pas partie du forfait sélectionné.`)
     values.forEach((_, index) => {
@@ -220,11 +227,11 @@ function materialRows(sheet: Worksheet, positions: Map<string, number>, language
       fail(language, `Row ${rowNumber}: Unlisted Part must be Yes, No or blank.`,
         `Ligne ${rowNumber} : Unlisted Part doit être Yes, No ou vide.`)
     const unlisted = unlistedText === 'yes'
-    const number = equipmentNumber(row.getCell(column('equipment number')), language, rowNumber)
-    if (!number || /\s/.test(number) || number.length > 20)
+    const number = normalizeEquipmentNumber(equipmentNumber(row.getCell(column('equipment number')), language, rowNumber))
+    if (number !== '' && (!number || /\s/.test(number) || number.length > 20))
       fail(language, `Row ${rowNumber}: Equipment Number is required, must contain no whitespace and allow at most 20 characters.`,
         `Ligne ${rowNumber} : Equipment Number est requis, sans espace et avec 20 caractères maximum.`)
-    if (!allowedEquipment.includes(number))
+    if (number !== '' && !allowedEquipment.includes(number))
       fail(language, `Row ${rowNumber}: Equipment Number "${number}" is not in the selected package.`,
         `Ligne ${rowNumber} : Equipment Number "${number}" ne fait pas partie du forfait sélectionné.`)
 
@@ -251,11 +258,8 @@ function materialRows(sheet: Worksheet, positions: Map<string, number>, language
     const unitCost = importedAmount(costCell, language, rowNumber, !isKone || unlistedKone,
       isKone && !unlistedKone && sellPriceColumn === undefined) ?? 0
     const sellingPrice = sellPriceCell && hasSellPrice
-      ? importedAmount(sellPriceCell, language, rowNumber, true, false, 'Unit Sell Price')
+      ? importedAmount(sellPriceCell, language, rowNumber, false, true, 'Unit Sell Price')
       : undefined
-    if (unlistedKone && sellingPrice === undefined)
-      fail(language, `Row ${rowNumber}: Unit Sell Price is required for an unlisted KONE part.`,
-        `Ligne ${rowNumber} : Unit Sell Price est requis pour une pièce KONE non répertoriée.`)
     if ((!isKone || unlistedKone) && !description)
       fail(language, `Row ${rowNumber}: ${isKone ? 'Unlisted KONE' : 'Non-KONE'} materials require Material Description.`,
         `Ligne ${rowNumber} : les matériaux ${isKone ? 'KONE non répertoriés' : 'Non-KONE'} exigent Material Description.`)
@@ -326,12 +330,14 @@ export async function customCostExcelTemplate(kind: CustomCostKind, equipmentNum
   const guidance = kind === 'labor'
     ? [
       'Enter one equipment number per row, then enter hours in the matching role and shift columns.',
+      'Enter "Shared Across Package" in Equipment Number to apply the labor across every equipment number in the selected package.',
       'Blank or zero hours are skipped. Hours are rounded to two decimal places; positive values that round to zero must be corrected.',
       'Each positive role/shift value imports as a separate labor line.',
       'Equipment Number must exactly match an item in the selected package; keep leading zeros.',
     ]
     : [
       'Enter one material per row and select KONE or Non-KONE in Part Mfg.',
+      'Enter "Shared Across Package" in Equipment Number to apply the material across every equipment number in the selected package.',
       'Copy source columns B through J into B through J. The two description spacers must remain blank; Source Total Cost is ignored.',
       'Enter Unit Sell Price separately in column K. A positive effective selling price is required before saving; valid catalog VK13 may supply the default.',
       'Unlisted Part: enter Yes for an unlisted KONE part with description, positive cost and selling price; Non-KONE rows are manual and accept Yes or blank.',
@@ -346,27 +352,31 @@ export async function customCostExcelTemplate(kind: CustomCostKind, equipmentNum
     instructions.getCell(row, 2).alignment = { wrapText: true, vertical: 'middle' }
     instructions.getRow(row).height = text.length > 150 ? 48 : 32
   })
-  instructions.mergeCells(10, 1, 10, headers.length)
-  instructions.getCell('A10').value = 'Illustrative example (not imported)'
-  instructions.getCell('A10').font = { bold: true, size: 12 }
+  const exampleTitleRow = 4 + guidance.length + 1
+  instructions.mergeCells(exampleTitleRow, 1, exampleTitleRow, headers.length)
+  instructions.getCell(exampleTitleRow, 1).value = 'Illustrative example (not imported)'
+  instructions.getCell(exampleTitleRow, 1).font = { bold: true, size: 12 }
+  const exampleHeadersRow = exampleTitleRow + 1
+  const exampleRow = exampleTitleRow + 2
   const exampleHeaders = [...headers]
-  instructions.getRow(11).values = exampleHeaders
-  instructions.getRow(11).font = { bold: true, color: { argb: 'FFFFFFFF' } }
-  instructions.getRow(11).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF477A96' } }
-  instructions.getRow(11).alignment = { wrapText: true, vertical: 'middle' }
-  instructions.getRow(11).height = 30
-  instructions.getRow(12).values = kind === 'labor'
+  instructions.getRow(exampleHeadersRow).values = exampleHeaders
+  instructions.getRow(exampleHeadersRow).font = { bold: true, color: { argb: 'FFFFFFFF' } }
+  instructions.getRow(exampleHeadersRow).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF477A96' } }
+  instructions.getRow(exampleHeadersRow).alignment = { wrapText: true, vertical: 'middle' }
+  instructions.getRow(exampleHeadersRow).height = 30
+  instructions.getRow(exampleRow).values = kind === 'labor'
     ? ['EXAMPLE-ONLY-001', 2, 0, 1.5, 0, 0, 0]
     : ['EXAMPLE-ONLY-001', 'Illustrative bearing', '', '', 'Example Supplier', 'Non-KONE', 'EX-100', 2, 12.5, 25, 20]
-  instructions.getRow(12).alignment = { wrapText: true }
-  instructions.getRow(12).height = 32
-  instructions.mergeCells(14, 1, 14, headers.length)
-  instructions.getCell('A14').value = 'Equipment in the selected package'
-  instructions.getCell('A14').font = { bold: true }
+  instructions.getRow(exampleRow).alignment = { wrapText: true }
+  instructions.getRow(exampleRow).height = 32
+  const equipmentTitleRow = exampleRow + 2
+  instructions.mergeCells(equipmentTitleRow, 1, equipmentTitleRow, headers.length)
+  instructions.getCell(equipmentTitleRow, 1).value = 'Equipment in the selected package'
+  instructions.getCell(equipmentTitleRow, 1).font = { bold: true }
   if (equipmentNumbers.length) {
-    equipmentNumbers.forEach((number, index) => { instructions.getCell(index + 15, 1).value = number })
+    equipmentNumbers.forEach((number, index) => { instructions.getCell(index + equipmentTitleRow + 1, 1).value = number })
   } else {
-    instructions.getCell('A15').value = '(No equipment selected)'
+    instructions.getCell(equipmentTitleRow + 1, 1).value = '(No equipment selected)'
   }
   instructions.views = [{ state: 'frozen', ySplit: 1 }]
   return workbook.xlsx.writeBuffer()
