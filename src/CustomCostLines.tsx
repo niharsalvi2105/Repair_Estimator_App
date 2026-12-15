@@ -66,7 +66,7 @@ export function CustomCostLines({ language, labor, materials, setLabor, setMater
     const numbers = packages.find(p => p.id === line.packageId)?.equipmentNumbers ?? []
     return <select className="text-input" aria-label={fr ? 'Numéro d’équipement' : 'Equipment Number'}
       value={line.equipmentNumber ?? ''} disabled={locked} onChange={event => update(event.target.value)}>
-      <option value="">{fr ? 'Répartir sur le forfait' : 'Share across package'}</option>
+      <option value="">{fr ? 'Répartir sur le forfait' : 'Shared Across Package'}</option>
       {line.equipmentNumber && !numbers.includes(line.equipmentNumber) &&
         <option value={line.equipmentNumber}>{line.equipmentNumber} ({fr ? 'non affecté' : 'not assigned'})</option>}
       {numbers.map(number => <option key={number} value={number}>{number}</option>)}
@@ -144,7 +144,7 @@ export function CustomCostLines({ language, labor, materials, setLabor, setMater
       <h3>{fr ? 'Matériaux' : 'Materials'} ({visibleMaterials.length})</h3>
       <p className="field-help">{fr
         ? 'Numéro d’équipement facultatif : laissez « Répartir sur le forfait » pour appliquer ce matériau à tous les équipements du forfait.'
-        : 'Equipment Number is optional. Leave “Share across package” selected to apply this material across the package.'}</p>
+        : 'Equipment Number is optional. Leave “Shared Across Package” selected to apply this material across the package.'}</p>
       {enabled && hasCatalogLines && !capability?.available && <div className="draft-notice" role="status">
         <p>{!catalogState ? (fr ? 'Vérification du catalogue de pièces…' : 'Checking spare-parts catalog…')
           : fr ? 'Catalogue indisponible. La saisie manuelle Non-KONE reste disponible.'

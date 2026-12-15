@@ -430,7 +430,6 @@ async function fillRequiredRequestDetails(page) {
   await page.locator('#request-re_leadsource').selectOption('126110001')
   await page.locator('#request-re_leadcontactname').fill('Test Supervisor')
   await page.locator('#request-re_leadsourceemail').fill('supervisor@example.invalid')
-  await page.locator('#request-re_supervisor').fill('Supervisor')
   await page.locator('#request-re_numberoftechs').fill('1')
   for (const key of ['re_workcenterrequest', 're_hasbeenapproved', 're_nationalaccount', 're_emergency',
     're_customerbudgeted', 're_papertype', 're_consultantinvolved', 're_competingbids']) {
@@ -548,14 +547,21 @@ for (const viewport of viewports) {
       await checkLayout(page, viewport, 'cost inputs')
       await next(page)
       await page.locator('#request-re_sellprice').fill('1500')
+      await page.locator('#request-re_billingplan').selectOption('126110000')
       await page.locator('#request-re_margincomments').fill('Representative margin comment / Commentaire représentatif.')
       await checkLayout(page, viewport, 'pricing')
+      await page.evaluate(() => {
+        window.__pricingOverrides = {
+          re_totaltruecost: 500, re_suggestedprice: 976.75, re_actualcmii: 0.6667,
+          re_recommendedcmii: 0.4881022722, re_cmiivariance: 0.1786,
+        }
+      })
       await next(page)
       await expect(page.locator('.customer-summary')).toContainText('Draft customer')
       await page.locator('details').evaluateAll((details) => details.forEach((el) => { el.open = true }))
       await checkLayout(page, viewport, 'expanded review')
       await expect(page.locator('.footer-next-action')).toBeEnabled()
-      await page.locator('.form-footer > button').click()
+      await page.locator('.form-footer > .tertiary').click()
       await expect(page.locator('#request-re_sellprice')).toHaveValue('1500.00')
     })
   }
@@ -1730,7 +1736,7 @@ for (const language of ['en', 'fr']) test(`Repair request details are required e
   await expect(page.locator('.draft-saved')).toBeVisible()
   for (let index = 0; index < 4; index++) await page.locator('.form-footer > button').click()
 
-  const required = ['re_supervisor', 're_workcenterrequest', 're_numberoftechs', 're_hasbeenapproved',
+  const required = ['re_workcenterrequest', 're_numberoftechs', 're_hasbeenapproved',
     're_nationalaccount', 're_emergency', 're_customerbudgeted', 're_papertype',
     're_consultantinvolved', 're_competingbids', 're_proposallanguage']
   for (const key of required) {
@@ -1741,13 +1747,6 @@ for (const language of ['en', 'fr']) test(`Repair request details are required e
     await expect(page.locator(`label[for="request-${key}"] .required`)).toHaveCount(0)
     await expect(page.locator(`#request-${key}`)).toHaveValue('')
   }
-  await page.locator('#request-re_supervisor').fill('   ')
-  await next(page)
-  await expect(page.locator('#request-re_supervisor-error')).toBeVisible()
-  await expect(page.locator('#request-re_supervisor')).toBeFocused()
-  await page.locator('.draft-save-action').click()
-  await expect(page.locator('#request-re_supervisor-error')).toBeVisible()
-  await page.locator('#request-re_supervisor').fill('Supervisor')
   await page.locator('#request-re_numberoftechs').fill('4')
   await page.locator('.draft-save-action').click()
   await expect(page.locator('#request-re_numberoftechs-error')).toBeVisible()
@@ -4211,7 +4210,7 @@ const requiredFieldCases = [
   { id: 'draft-province', property: 'stateId', disabled: true },
   { id: 'draft-currency', currency: true },
   { id: 'request-re_proposallanguage', field: 're_proposallanguage' },
-  ...['re_supervisor', 're_workcenterrequest', 're_numberoftechs', 're_hasbeenapproved',
+  ...['re_workcenterrequest', 're_numberoftechs', 're_hasbeenapproved',
     're_nationalaccount', 're_emergency', 're_customerbudgeted', 're_papertype',
     're_consultantinvolved', 're_competingbids'].map(field => ({ id: `request-${field}`, field })),
   { id: 'equipment-search', collection: 'equipment' },

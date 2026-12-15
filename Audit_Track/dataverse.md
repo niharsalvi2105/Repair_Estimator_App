@@ -26,6 +26,33 @@ No Dataverse table or column changed, and nothing was deployed.
 
 Local tests only; no tenant read-back was performed.
 
+### Request Details clone mapping (local source; not deployed)
+
+Existing-request and saved-preset Opportunity cloning now includes the
+complete Lead Source and Request Details field set except explicitly reset
+pricing fields. Existing Dataverse fields and mappings are unchanged. Clone
+revalidation excludes text fields such as subcontractor cost and source-contact
+name/email from choice validation while lead-source choices still validate
+against live metadata. No schema, API or plugin behavior changes.
+
+### Shared Across Package Excel import mapping (local source; not deployed)
+
+The custom-cost Labor and Material Excel parsers map `Shared Across Package`
+in the Equipment Number column to an empty `equipmentNumber` on the generated
+draft labor/material line. No Dataverse column or schema changes are involved;
+the existing draft contract defines an empty assignment as package-wide.
+Specific equipment numbers continue to persist as exact strings. This mapping
+has local source/unit coverage only and is not deployed or tenant-verified.
+
+### Supervisor Name / ID frontend removal (local source; not deployed)
+
+The app no longer renders, requires or saves `re_supervisor` through request
+draft payloads. Existing saved values are ignored when frontend draft data is
+loaded, and opportunity presets/clones no longer copy this field. PDF request
+details no longer include it. The Dataverse `re_supervisor` column and existing
+row values are unchanged; no schema, API, plugin, permission or persistence
+operation was modified.
+
 ### CMII variance vs suggested price (local source; not deployed)
 
 `re_cmiivariance` now stores Actual CMII minus the CMII delivered by
@@ -63,12 +90,11 @@ Dataverse schema, Custom API, permission or plugin change is required.
 
 ### Required Repair request details (local frontend source; not deployed)
 
-The app now requires `re_supervisor`, `re_workcenterrequest`,
+The app now requires `re_workcenterrequest`,
 `re_numberoftechs`, `re_hasbeenapproved`, `re_nationalaccount`, `re_emergency`,
 `re_customerbudgeted`, `re_papertype`, `re_consultantinvolved`,
 `re_competingbids`, and `re_proposallanguage` for Next, Save, Submit and
-Calculate. Supervisor is non-whitespace and at most 100 characters; technician
-count is a whole number from 1 through 3. `re_subcontractorcost` and
+Calculate. Technician count is a whole number from 1 through 3. `re_subcontractorcost` and
 `re_statedlaborrate` remain optional. The existing header mappings, API and
 schema are unchanged; these additional requirements are not enforced for
 other API clients by this change. Previously saved incomplete records can be

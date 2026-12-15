@@ -348,7 +348,7 @@ export default function EstimatorWorkspace({
       id: `request-${key}`, step: 1, valid: validRequestDetail(key, requestInputs), navigation: true,
       message: key === 're_numberoftechs' && requestInputs[key]?.trim()
         ? language === 'fr' ? 'Saisissez un nombre entier de techniciens entre 1 et 3.' : 'Enter a whole number of technicians between 1 and 3.'
-        : key === 're_supervisor' ? whitespaceOnlyError(requestInputs[key], language) ?? mandatory : mandatory,
+        : mandatory,
     })),
     ...leadSourceFieldKeys.map(key => ({
       id: `request-${key}`, step: 1, valid: !leadSourceValidationErrors(requestInputs, language)[key],

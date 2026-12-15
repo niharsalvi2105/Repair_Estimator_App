@@ -8,7 +8,8 @@ function source() {
     id: 'old', mode: 'load', version: '42', number: '00042', status: 126110002, title: 'Old job',
     salesperson: 'Old salesperson', pricingState: '2026.4', market: 126110000, branchId: 'branch', stateId: 'state',
     equipmentTypeId: 'type', jobTypeId: 'job', building: 'Office', customer: 'Customer', email: 'test@example.invalid', phone: '',
-    fields: [...OPPORTUNITY_FIELDS.map(key => ({ key, value: key === 're_proposallanguage' ? '126110000' : '' })),
+    fields: [...OPPORTUNITY_FIELDS.filter(key => !['re_leadsource', 're_leadcontactname', 're_leadsourceemail'].includes(key))
+      .map(key => ({ key, value: key === 're_proposallanguage' ? '126110000' : '' })),
       { key: 're_leadsource', value: '126110000' }, { key: 're_leadcontactname', value: 'Old requestor' },
       { key: 're_leadsourceemail', value: 'old@example.invalid' },
       { key: 're_hasbeenapproved', value: '126110000' }, { key: 're_sellprice', value: '500' },
@@ -36,6 +37,7 @@ function transport() {
     references: async () => ({ equipmentTypes: [{ id: 'type' }], jobTypes: [{ id: 'job' }] }),
     locations: async () => ({ currencies: [{ id: 'currency' }], states: [{ id: 'state', countryId: 'country' }] }),
     choices: async () => ({
+      re_leadsource: [{ value: 126110000 }],
       re_proposallanguage: [{ value: 126110000 }],
       re_billingplan: [{ value: 126110001 }],
       re_hasbeenapproved: [{ value: 126110000 }],
@@ -79,7 +81,10 @@ test('default clone copies only approved Opportunity values, with fresh unsaved 
   assert.equal(copy.version, null)
   assert.equal(copy.title, '')
   for (const key of ['number', 'status', 'salesperson', 'pricingState']) assert.equal(copy[key], undefined)
-  assert.deepEqual(copy.fields.map(field => field.key), [...OPPORTUNITY_FIELDS, 're_hasbeenapproved'])
+  assert.deepEqual(copy.fields.map(field => field.key).sort(), [...OPPORTUNITY_FIELDS, 're_hasbeenapproved'].sort())
+  assert.equal(copy.fields.find(field => field.key === 're_leadsource')?.value, '126110000')
+  assert.equal(copy.fields.find(field => field.key === 're_leadcontactname')?.value, 'Old requestor')
+  assert.equal(copy.fields.find(field => field.key === 're_leadsourceemail')?.value, 'old@example.invalid')
   assert.deepEqual(copy.equipment, [])
   assert.deepEqual(copy.packages, [])
   assert.deepEqual(copy.laborLines, [])

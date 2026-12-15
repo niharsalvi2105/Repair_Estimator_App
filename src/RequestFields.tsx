@@ -25,7 +25,6 @@ const requestFields = [
   { key: 're_leadsource', en: 'Lead Source', fr: 'Source de piste', choice: true },
   { key: 're_leadcontactname', en: 'Lead Source Name', fr: 'Nom de la source de piste', maxLength: 100 },
   { key: 're_leadsourceemail', en: 'Lead Source Email', fr: 'Courriel de la source de piste', type: 'email', maxLength: 254 },
-  { key: 're_supervisor', en: "Supervisor's Name / ID", fr: 'Nom / ID du superviseur' },
   { key: 're_workcenterrequest', en: 'Work-centre request', fr: 'Centre de travail demandé', choice: true },
   { key: 're_numberoftechs', en: 'Number of technicians', fr: 'Nombre de techniciens', type: 'number', integer: true, max: 3 },
   { key: 're_hasbeenapproved', en: 'Has it been approved?', fr: 'Déjà approuvé ?', choice: true },

@@ -50,6 +50,34 @@ change; many use mock CMII values that do not match the entered selling price.
 The share tests now also cover Escape, focus restoration and Tab wrapping.
 These are mocked browser tests and do not prove tenant behaviour.
 
+### Request Details cloning (local source; not deployed)
+
+The Opportunity details and contacts clone section now copies the saved Lead
+Source, Lead Source Name, Lead Source Email, work-centre request, technician
+count, National Account, emergency, subcontractor cost, customer budget,
+paper type, consultant, competing bids and proposal language. `re_hasbeenapproved`
+remains copied in existing-request clones. Selling Price and Stated Rate remain
+intentionally reset; custom labor/material scope and billing/CTT notes remain
+controlled by their separate clone checkboxes.
+
+### Shared Across Package Labor & Material imports (local source; not deployed)
+
+Labor and material Excel imports accept `Shared Across Package` in the
+Equipment Number column. The value is case-insensitive after trimming and
+loads as an empty equipment assignment, matching the app's existing "Share
+across package" control. It applies the imported labor/material row to every
+equipment number in the selected CSTM package. Exact equipment numbers remain
+required for specific assignments. The downloaded templates explain the
+accepted value and local unit coverage verifies labor and material parsing.
+
+### Supervisor Name / ID field removed (local source; not deployed)
+
+The **Supervisor's Name / ID** request control is removed from the Request details
+step in English and French. It is no longer required, validated, cloned as an
+opportunity preset field, or printed in estimate PDFs. Existing Dataverse data
+may remain in `re_supervisor` for compatibility, but the app does not expose or
+map it in the frontend. No Dataverse schema or plugin change is included.
+
 ### Lead Source name schema collision (local source; not deployed)
 
 The user supplied Dev metadata showing `re_leadsourcename` is a read-only
@@ -823,7 +851,7 @@ Local evidence: production build/type-check, ESLint, and all 219 unit tests pass
 
 ### CSTM validation feedback (2026-11-18, local source)
 
-The existing CSTM validation already rejects missing material descriptions and invalid/unassigned CSTM package IDs. After a user attempts to continue or calculate a preview, a blank Material Description is marked `aria-invalid`, gets the existing red invalid-field outline and a field-specific message; an unassigned CSTM package selector is similarly identified when that selector is shown. The duplicate copy of the aggregate CSTM validation message is suppressed. A blank Equipment Number is intentionally valid: “Share across package” means the line is allocated across the package, and helper text now clarifies this rather than marking it invalid or making it required.
+The existing CSTM validation already rejects missing material descriptions and invalid/unassigned CSTM package IDs. After a user attempts to continue or calculate a preview, a blank Material Description is marked `aria-invalid`, gets the existing red invalid-field outline and a field-specific message; an unassigned CSTM package selector is similarly identified when that selector is shown. The duplicate copy of the aggregate CSTM validation message is suppressed. A blank Equipment Number is intentionally valid: “Shared Across Package” means the line is allocated across the package, and helper text now clarifies this rather than marking it invalid or making it required.
 
 No business validation rule, calculation, persistence or Dataverse mapping changed; affected tables/columns: none. Local evidence: build/type-check, ESLint and all 219 unit tests passed; ten mocked Playwright cases passed at 320px/1366px in English/French, covering section order, description highlighting/clearing, optional package-shared equipment, and existing Excel import flows. No tenant data was accessed or changed; deployment and published-app behavior remain unverified.
 

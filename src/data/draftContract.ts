@@ -191,6 +191,7 @@ export function parseDraft(value: unknown): DraftRecord {
 export function draftInputs(record: DraftRecord): RequestInputs {
   const result: RequestInputs = {}
   for (const field of record.fields) {
+    if (field.key === 're_supervisor') continue
     if (!isRequestInputKey(field.key)) throw new Error(`Unsupported saved input: ${field.key}`)
     result[field.key] = field.value
   }
@@ -200,7 +201,7 @@ export function draftInputs(record: DraftRecord): RequestInputs {
 export function isRequestInputKey(key: string): key is keyof RequestInputs {
   return [
     're_leadsource', 're_leadcontactname', 're_leadsourceemail',
-    're_supervisor', 're_workcenterrequest', 're_numberoftechs', 're_hasbeenapproved',
+    're_workcenterrequest', 're_numberoftechs', 're_hasbeenapproved',
     're_nationalaccount', 're_emergency', 're_subcontractorcost', 're_customerbudgeted',
     're_papertype', 're_consultantinvolved', 're_competingbids', 're_statedlaborrate',
     're_proposallanguage', 're_timecategory', 're_additionallaborhours', 're_additionalmaterial',

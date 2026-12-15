@@ -2,7 +2,9 @@ import { isRequestInputKey, type DraftRecord } from './draftContract.ts'
 import { parseContactMasterOptions } from './customerMasterContract.ts'
 
 export const OPPORTUNITY_FIELDS = [
-  're_supervisor', 're_workcenterrequest', 're_numberoftechs', 're_nationalaccount', 're_emergency',
+  're_leadsource', 're_leadcontactname', 're_leadsourceemail',
+  're_workcenterrequest', 're_numberoftechs', 're_nationalaccount', 're_emergency',
+  're_subcontractorcost',
   're_customerbudgeted', 're_papertype', 're_consultantinvolved', 're_competingbids', 're_proposallanguage',
 ] as const
 export type OpportunityValues = Pick<DraftRecord, 'branchId' | 'stateId' | 'equipmentTypeId' | 'jobTypeId' |
@@ -61,8 +63,11 @@ export function parseOpportunityValues(value: unknown): OpportunityValues {
     const [contact] = parseContactMasterOptions({ contacts: [record.contactMaster] })
     if (contact.id !== record.contactId) throw new Error('Invalid Opportunity Contact details.')
   }
-  if (record.fields.some(field => !field || !allowedOpportunityFields.has(field.key) ||
-    typeof field.value !== 'string' || field.value.length > 100) ||
+  if (record.fields.some(field => {
+    if (!field || !allowedOpportunityFields.has(field.key) || typeof field.value !== 'string') return true
+    const maxLength = field.key === 're_leadsourceemail' ? 254 : field.key === 're_leadcontactname' ? 100 : 100
+    return field.value.length > maxLength
+  }) ||
     new Set(record.fields.map(field => field.key)).size !== record.fields.length)
     throw new Error('Invalid Opportunity preset inputs.')
   if (!record.fields.some(field => field.key === 're_proposallanguage' && field.value))

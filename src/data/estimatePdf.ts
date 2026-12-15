@@ -14,7 +14,6 @@ const fieldLabels: Record<string, readonly [string, string]> = {
   re_leadsource: ['Lead Source', 'Source de piste'],
   re_leadcontactname: ['Lead Source Name', 'Nom de la source de piste'],
   re_leadsourceemail: ['Lead Source Email', 'Courriel de la source de piste'],
-  re_supervisor: ["Supervisor's Name / ID", 'Nom / ID du superviseur'],
   re_workcenterrequest: ['Work-centre request', 'Centre de travail demandé'],
   re_numberoftechs: ['Number of technicians', 'Nombre de techniciens'],
   re_hasbeenapproved: ['Has it been approved?', 'Déjà approuvé ?'],
