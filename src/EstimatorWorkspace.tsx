@@ -252,18 +252,24 @@ export default function EstimatorWorkspace({
   }, [session?.userId, requestorProfileAttempt])
   // Requestor defaults apply only to a deliberate Sales Lead/Rep selection, never to a loaded snapshot.
   const pendingLeadDefaults = useRef(false)
+  const manuallyEditedLeadFields = useRef(new Set<'re_leadcontactname' | 're_leadsourceemail'>())
   useEffect(() => { pendingLeadDefaults.current = false }, [draftId, draftReadRevision])
   function updateRequestDetail(key: keyof RequestInputs, value: string) {
-    if (key === 're_leadsource') pendingLeadDefaults.current = value === leadSourceValues.salesLeadRep
+    if (key === 're_leadsource') {
+      pendingLeadDefaults.current = value === leadSourceValues.salesLeadRep
+      manuallyEditedLeadFields.current.clear()
+    }
     updateRequestInput(key, value)
   }
   useEffect(() => {
     if (!pendingLeadDefaults.current || !requestorProfile) return
     pendingLeadDefaults.current = false
     if (requestInputs.re_leadsource !== leadSourceValues.salesLeadRep) return
-    if (requestInputs.re_leadcontactname !== requestorProfile.name)
+    if (!manuallyEditedLeadFields.current.has('re_leadcontactname') &&
+      requestInputs.re_leadcontactname !== requestorProfile.name)
       updateRequestInput('re_leadcontactname', requestorProfile.name)
-    if (requestInputs.re_leadsourceemail !== requestorProfile.email)
+    if (!manuallyEditedLeadFields.current.has('re_leadsourceemail') &&
+      requestInputs.re_leadsourceemail !== requestorProfile.email)
       updateRequestInput('re_leadsourceemail', requestorProfile.email)
   }, [requestInputs.re_leadsource, requestInputs.re_leadcontactname,
     requestInputs.re_leadsourceemail, requestorProfile, updateRequestInput])
@@ -842,6 +848,7 @@ export default function EstimatorWorkspace({
               <RequestFields stage="request" language={language} value={requestInputs} onChange={updateRequestDetail}
                 errors={errors} requestorName={requestorProfile?.name} requestorEmail={requestorProfile?.email}
                 requestorError={requestorProfileError}
+                onRequestorEdit={(key) => manuallyEditedLeadFields.current.add(key)}
                 onRetryRequestor={() => setRequestorProfileAttempt(attempt => attempt + 1)} />
               {canStart && <button className="button secondary opportunity-preset-action" type="button"
                 onClick={onSaveOpportunity} disabled={draftBusy || equipmentBulkBusy}>
