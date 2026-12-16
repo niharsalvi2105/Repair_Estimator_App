@@ -98,7 +98,8 @@ function useDraftChoices(enabled: boolean) {
 }
 
 export function RequestFields({ stage, language, value, onChange, readOnly = false, currency, errors = {},
-  marginJustificationRequired = false, requestorName = '', requestorEmail = '', requestorError, onRetryRequestor }: {
+  marginJustificationRequired = false, requestorName = '', requestorEmail = '', requestorError, onRetryRequestor,
+  onRequestorEdit }: {
   stage: 'request' | 'cost' | 'taxfreight' | 'pricing' | 'partner' | 'labortime'
   language: 'en' | 'fr'
   value: RequestInputs
@@ -111,6 +112,7 @@ export function RequestFields({ stage, language, value, onChange, readOnly = fal
   requestorEmail?: string
   requestorError?: string
   onRetryRequestor?: () => void
+  onRequestorEdit?: (key: 're_leadcontactname' | 're_leadsourceemail') => void
 }) {
   const [focusedKey, setFocusedKey] = useState<InputKey>()
   const [focusedNumberText, setFocusedNumberText] = useState('')
@@ -173,7 +175,7 @@ export function RequestFields({ stage, language, value, onChange, readOnly = fal
         const key = field.key
         if ((key === 're_leadcontactname' || key === 're_leadsourceemail') && !value.re_leadsource) return null
         const sourceName = value.re_leadsource === leadSourceValues.salesLeadRep
-          ? (fr ? 'Nom du demandeur de réparation' : 'Repair Requestor Name')
+          ? (fr ? 'Nom du demandeur de réparation' : 'Sales Lead/Rep Name')
           : value.re_leadsource === leadSourceValues.supervisor
             ? (fr ? 'Nom du superviseur' : 'Supervisor Name')
             : value.re_leadsource === leadSourceValues.technician
@@ -224,7 +226,7 @@ export function RequestFields({ stage, language, value, onChange, readOnly = fal
                 max={field.percent ? 100 : field.max}
                 step={field.type === 'number' ? field.integer ? 1 : 'any' : undefined}
                 maxLength={field.maxLength ?? (field.type ? undefined : 100)}
-                readOnly={readOnly || (key === 're_leadcontactname' || key === 're_leadsourceemail') && isSalesLeadRep}
+                readOnly={readOnly}
                 value={field.type === 'number' && !field.integer
                   ? focusedKey === key ? focusedNumberText : decimalInputDisplay(value[key] ?? '')
                   : value[key] ?? ''}
@@ -238,6 +240,7 @@ export function RequestFields({ stage, language, value, onChange, readOnly = fal
                 }}
                 onBlur={() => { setFocusedKey(undefined); setFocusedNumberText('') }}
                 onChange={(event) => {
+                  if (key === 're_leadcontactname' || key === 're_leadsourceemail') onRequestorEdit?.(key)
                   if (field.type === 'number' && !field.integer && focusedKey === key)
                     setFocusedNumberText(event.target.value)
                   onChange(key, event.target.value)

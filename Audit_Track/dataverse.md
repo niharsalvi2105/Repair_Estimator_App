@@ -2,6 +2,30 @@
 
 ## 1. Purpose, evidence and reading guide
 
+### Lead Source defaults and PDF details (local source; not deployed)
+
+The request UI uses the existing `re_repairestimate.re_leadsource`,
+`re_leadcontactname` and `re_leadsourceemail` mappings. Sales Lead/Rep
+selection defaults the name and email from the caller's `systemuser` profile,
+but both fields are editable. If the profile arrives later, fields already
+edited by the user are preserved and untouched fields receive their defaults.
+The existing Save/Submit payload persists the entered values; no schema, API,
+plugin or permission change is introduced.
+
+The saved-record PDF places the existing salesperson value, saved lead email,
+lead-source choice label, saved lead name and the same saved lead email again
+between Currency code and Market. Both email labels therefore show
+`re_leadsourceemail`, not independent addresses. Missing values display `—`;
+the lead fields are not repeated in the later saved-fields section. This
+template is used for request-card downloads and Submit attachments; it does
+not add a Dataverse field. Name and email retain their existing 100- and
+254-character limits respectively.
+
+The app reference records local PDF and mocked browser regression results for
+the source change. Those tests do not establish tenant persistence or delivery.
+No app publication, deployment or live PDF verification was performed for this
+change; the previously documented partial rollout and Submit limitations remain.
+
 ### PR #23 review fixes (local source; not deployed)
 
 No Dataverse table or column changed, and nothing was deployed.
@@ -2335,7 +2359,7 @@ fakes; actual rollback, caller compatibility and deployment remain unverified.
 
 For Sales Lead/Rep, the Drafts `requestor` operation reads the authenticated
 caller’s `systemuser.fullname` and `internalemailaddress`; the app autofills the
-name/email and makes both fields read-only. Supervisor and Technician values
+name/email as editable defaults. Supervisor and Technician values
 are manually entered. The three values persist through the existing Draft
 field payload and load mapping, appear in generated PDFs, and are mapped to
 submission-email tokens by the generated flow source and both language
