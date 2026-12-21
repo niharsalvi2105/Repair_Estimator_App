@@ -1,7 +1,10 @@
 import { jsPDF } from 'jspdf'
-import type { DraftRecord } from './draftContract'
+import type { DraftLabor, DraftMaterial, DraftRecord } from './draftContract'
 import type { ChoiceOption } from './draftChoices'
 import { cmiiVarianceBasis, suggestedPriceCmii, type PricingRecord } from './pricingContract.ts'
+import { leadSourceLabels } from './requestValidation.ts'
+import { packageEquipmentNumbers } from './packageEquipment.ts'
+import { Re_repairestimatesre_leadsource } from '../generated/models/Re_repairestimatesModel.ts'
 
 export type EstimatePdfReferences = {
   branch: string
@@ -44,6 +47,18 @@ const fieldLabels: Record<string, readonly [string, string]> = {
   re_notesforcttteam: ['Notes for CTT team', 'Notes pour l’équipe CTT'],
 }
 
+const savedRequestKeys = [
+  're_additionalscope', 're_margincomments', 're_additionallaborhours', 're_usetax', 're_freight',
+  're_subcontractorcost', 're_statedlaborrate', 're_additionalmaterial', 're_additionalmiscellaneous',
+  're_sellprice', 're_konesparessalespricevk13',
+] as const
+
+const miscellaneousKeys = [
+  're_workcenterrequest', 're_hasbeenapproved', 're_nationalaccount', 're_emergency',
+  're_customerbudgeted', 're_papertype', 're_consultantinvolved', 're_competingbids',
+  're_proposallanguage', 're_timecategory', 're_billingplan', 're_numberoftechs',
+] as const
+
 export function estimatePdfFilename(record: DraftRecord): string {
   const identity = (record.number?.trim() || record.id)
     .replace(/[^a-z0-9._-]+/gi, '-').replace(/^-+|-+$/g, '') || record.id
@@ -68,17 +83,22 @@ export function createEstimatePdf(record: DraftRecord, pricing: PricingRecord, l
   const savedFields = new Map(record.fields.map(({ key, value }) => [key, value]))
   const leadSourceValue = savedFields.get('re_leadsource') ?? ''
   const leadSourceChoice = choices.re_leadsource?.find((item) => String(item.value) === leadSourceValue)
+  const defaultLeadSourceLabel = Object.entries(Re_repairestimatesre_leadsource)
+    .find(([value]) => value === leadSourceValue)?.[1]
+  const sourceLabels = leadSourceLabels(leadSourceValue, language)
   let y = margin
 
   function header() {
     doc.setFont('helvetica', 'bold')
-    doc.setFontSize(16)
+    doc.setFontSize(8)
     doc.setTextColor(23, 60, 98)
-    doc.text(fr ? 'Estimation de réparation' : 'Repair Estimate', margin, y + 5)
+    doc.text('KONE Internal', margin, y)
+    doc.setFontSize(16)
+    doc.text(fr ? 'Estimation de réparation' : 'Repair Estimate', margin, y + 8)
     doc.setFontSize(12)
     doc.setTextColor(draft ? 174 : 20, draft ? 40 : 80, draft ? 40 : 140)
-    doc.text(draft ? 'DRAFT' : fr ? 'SOUMIS' : 'SUBMITTED', pageWidth - margin, y + 5, { align: 'right' })
-    y += 14
+    doc.text(draft ? 'DRAFT' : fr ? 'SOUMIS' : 'SUBMITTED', pageWidth - margin, y + 8, { align: 'right' })
+    y += 16
     doc.setDrawColor(210, 220, 230)
     doc.line(margin, y, pageWidth - margin, y)
     y += 7
@@ -94,8 +114,8 @@ export function createEstimatePdf(record: DraftRecord, pricing: PricingRecord, l
     if (y + height > pageHeight - margin - 10) newPage()
   }
 
-  function section(title: string) {
-    ensureSpace(11)
+  function section(title: string, followingHeading = false) {
+    ensureSpace(followingHeading ? 25 : 19)
     doc.setFont('helvetica', 'bold')
     doc.setFontSize(11)
     doc.setTextColor(20, 80, 140)
@@ -103,56 +123,129 @@ export function createEstimatePdf(record: DraftRecord, pricing: PricingRecord, l
     y += 6
   }
 
-  function row(label: string, value: unknown) {
+  function row(label: string, value: unknown, bold = false) {
     const text = value == null || value === '' ? '—' : String(value)
-    const wrapped = doc.splitTextToSize(`${label}: ${text}`, contentWidth) as string[]
-    ensureSpace(wrapped.length * 4.6 + 2)
-    doc.setFont('helvetica', 'normal')
+    doc.setFont('helvetica', bold ? 'bold' : 'normal')
     doc.setFontSize(9)
-    doc.setTextColor(35, 48, 62)
-    doc.text(wrapped, margin, y)
-    y += wrapped.length * 4.6 + 1.5
+    const wrapped = doc.splitTextToSize(`${label}: ${text}`, contentWidth) as string[]
+    for (const line of wrapped) {
+      ensureSpace(4.6)
+      doc.setFont('helvetica', bold ? 'bold' : 'normal')
+      doc.setFontSize(9)
+      doc.setTextColor(35, 48, 62)
+      doc.text(line, margin, y)
+      y += 4.6
+    }
+    y += 1.5
+  }
+
+  function savedField(key: string) {
+    const value = savedFields.get(key)
+    const option = choices[key]?.find((item) => String(item.value) === value)
+    const choiceLabel = option ? (fr ? option.fr || option.en : option.en) : undefined
+    row(fieldLabels[key]?.[fr ? 1 : 0] ?? key,
+      choiceLabel ?? (value ? numericPdfValue(value, key) : value))
+  }
+
+  function laborLine(item: DraftLabor, index: number) {
+    section(`${fr ? 'Ligne' : 'Line'} ${index + 1}`)
+    row(fr ? 'Forfait' : 'Package', record.packages.find((p) => p.id === item.packageId)?.number)
+    row(fr ? 'Équipement' : 'Equipment', item.equipmentNumber)
+    row(fr ? 'Rôle' : 'Role', laborRole(item.role, fr))
+    row(fr ? 'Durée' : 'Time', laborTime(item.time, fr))
+    row(fr ? 'Heures' : 'Hours', item.hours)
+    row(fr ? 'Taux' : 'Rate', money(item.rate))
+  }
+
+  function materialLine(item: DraftMaterial, index: number) {
+    section(`${fr ? 'Ligne' : 'Line'} ${index + 1}`)
+    row(fr ? 'Forfait' : 'Package', record.packages.find((p) => p.id === item.packageId)?.number)
+    row(fr ? 'Équipement' : 'Equipment', item.equipmentNumber)
+    row('Description', item.description)
+    row(fr ? 'Fournisseur' : 'Vendor', item.vendor)
+    row(fr ? 'Pièce' : 'Part', item.part)
+    row(fr ? 'Type de pièce' : 'Part type', item.partType === 'kone'
+      ? 'KONE'
+      : item.partType === 'non-kone' ? fr ? 'Hors KONE' : 'Non-KONE' : item.partType)
+    row(fr ? 'Unité de mesure' : 'Unit of measure', item.uom)
+    row(fr ? 'Quantité' : 'Quantity', item.quantity)
+    row(fr ? 'Coût unitaire' : 'Unit cost', money(item.unitCost))
+    row(fr ? 'Prix unitaire' : 'Unit price', money(item.unitPrice))
+    row(fr ? 'Prix de vente' : 'Selling price', money(item.sellingPrice))
+    row(fr ? 'Majoration (%)' : 'Markup (%)', item.markupPercent)
   }
 
   header()
   section(fr ? 'Détails de la demande' : 'Request details')
   row(fr ? 'ID de la demande' : 'Request ID', requestId)
   row(fr ? 'État' : 'Status', draft ? 'DRAFT' : fr ? 'Soumis' : 'Submitted')
-  row(fr ? 'Titre' : 'Title', record.title)
+  row(fr ? 'Succursale' : 'Branch', references?.branch ?? '—')
+  row(fr ? 'Vendeur' : 'Salesperson', record.salesperson)
+  row(fr ? 'Nom / identifiant du superviseur' : "Supervisor's Name / ID", savedFields.get('re_supervisor'))
+  row(fr ? 'Nom de l’opportunité' : 'Opportunity Name', record.title)
   row(fr ? 'Client' : 'Customer', record.customer)
   row(fr ? 'Nom du compte' : 'Account name', record.accountName)
   row(fr ? 'Numéro de compte' : 'Account number', record.accountNumber)
-  row(fr ? 'Contact' : 'Contact', record.contactMaster?.name || record.customer)
+  for (const key of ['re_prospectaccount', 're_soldto', 're_billto', 're_payer', 're_notesforcttteam'])
+    savedField(key)
+  row(fr ? 'Contact client' : 'Customer Contact', record.contactMaster?.name || record.customer)
   row(fr ? 'Courriel' : 'Email', record.email)
   row(fr ? 'Téléphone' : 'Phone', record.phone)
-  row(fr ? 'Immeuble' : 'Building', record.building)
-  row(fr ? 'Succursale' : 'Branch', references?.branch ?? '—')
-  row(fr ? 'Province / État' : 'Province / state', references?.region ?? '—')
   row(fr ? 'Type d’équipement' : 'Equipment type', references?.equipmentType ?? '—')
   row(fr ? 'Type de travail' : 'Job type', references?.jobType ?? '—')
+  row(fr ? 'Immeuble' : 'Building', record.building)
+  row(fr ? 'Province / État' : 'Province / state', references?.region ?? '—')
   row(fr ? 'Code de devise' : 'Currency code', currencyCode)
   row(fr ? 'Demandeur (utilisateur connecté)' : 'Requester (signed-in user)', record.salesperson)
   row(fieldLabels.re_leadsourceemail[fr ? 1 : 0], savedFields.get('re_leadsourceemail'))
   row(fieldLabels.re_leadsource[fr ? 1 : 0], leadSourceChoice
     ? fr ? leadSourceChoice.fr || leadSourceChoice.en : leadSourceChoice.en
-    : numericPdfValue(leadSourceValue, 're_leadsource'))
-  row(fieldLabels.re_leadcontactname[fr ? 1 : 0], savedFields.get('re_leadcontactname'))
-  row(fr ? 'Courriel du représentant commercial' : 'Sales Lead/Rep Email',
+    : defaultLeadSourceLabel ?? leadSourceValue)
+  row(sourceLabels?.name ?? fieldLabels.re_leadcontactname[fr ? 1 : 0], savedFields.get('re_leadcontactname'))
+  row(sourceLabels?.email ?? (fr ? 'Courriel du représentant commercial' : 'Sales Lead/Rep Email'),
     savedFields.get('re_leadsourceemail'))
   row(fr ? 'Marché' : 'Market', { 126110000: 'MKO', 126110001: 'CKE', 126110002: 'CKQ' }[record.market])
   row(fr ? 'Version enregistrée' : 'Saved version', record.version)
   row(fr ? 'État de livraison' : 'Export delivery state', record.exportDelivery?.state)
 
-  section(fr ? 'Champs enregistrés de la demande' : 'Saved request fields')
-  for (const field of record.fields) {
-    if (['re_leadsource', 're_leadcontactname', 're_leadsourceemail'].includes(field.key)) continue
-    const option = choices[field.key]?.find((item) => String(item.value) === field.value)
-    const choiceLabel = option ? (fr ? option.fr || option.en : option.en) : undefined
-    row(fieldLabels[field.key]?.[fr ? 1 : 0] ?? field.key,
-    choiceLabel ?? numericPdfValue(field.value, field.key))
+  section(fr ? 'Équipements' : 'Equipment', true)
+  const renderedLabor = new Set<DraftLabor>()
+  const renderedMaterial = new Set<DraftMaterial>()
+  const renderedPackages = new Set<string>()
+  const packageAssignments = new Map(record.packages.map(item =>
+    [item.id, new Set(packageEquipmentNumbers(item, record.equipment))]))
+  function packageDetails(item: DraftRecord['packages'][number], index: number, equipmentNumber?: string) {
+    renderedPackages.add(item.id)
+    section(`${fr ? 'Forfait' : 'Package'} ${index + 1}`)
+    row(fr ? 'Numéro du forfait' : 'Package Number', item.number)
+    row(fr ? 'Nom du forfait' : 'Package Name', fr ? item.nameFr || item.nameEn : item.nameEn)
+    row(fr ? 'Portée' : 'Scope', fr ? item.scopeFr || item.scopeEn : item.scopeEn)
+    row(fr ? 'Heures du forfait (par équipement)' : 'Package hours (per equipment)', item.hours)
+    row(fr ? 'Matériaux du forfait (par équipement)' : 'Package material (per equipment)', money(item.material))
+    row(fr ? 'Équipements associés' : 'Linked equipment', item.equipmentNumbers == null
+      ? fr ? 'Tous les équipements' : 'All equipment'
+      : item.equipmentNumbers.join(', '))
+    if (!equipmentNumber) return
+    const labor = (record.laborLines ?? []).filter(line =>
+      line.packageId === item.id && line.equipmentNumber === equipmentNumber)
+    const materials = (record.materialLines ?? []).filter(line =>
+      line.packageId === item.id && line.equipmentNumber === equipmentNumber)
+    if (labor.length) {
+      section(fr ? 'Main-d’œuvre' : 'Labor', true)
+      labor.forEach((line) => {
+        renderedLabor.add(line)
+        laborLine(line, (record.laborLines ?? []).indexOf(line))
+      })
+    }
+    if (materials.length) {
+      section(fr ? 'Matériaux' : 'Material', true)
+      materials.forEach((line) => {
+        renderedMaterial.add(line)
+        materialLine(line, (record.materialLines ?? []).indexOf(line))
+      })
+    }
   }
 
-  section(fr ? 'Équipements' : 'Equipment')
   record.equipment.forEach((item, index) => {
     section(`${fr ? 'Équipement' : 'Equipment'} ${index + 1}`)
     row(fr ? 'Numéro' : 'Number', item.number)
@@ -161,56 +254,41 @@ export function createEstimatePdf(record: DraftRecord, pricing: PricingRecord, l
     row(fr ? 'Client' : 'Customer', item.customer)
     row('OEM', item.oem)
     row(fr ? 'Âge' : 'Age', item.age)
+    record.packages.forEach((selectedPackage, packageIndex) => {
+      if (packageAssignments.get(selectedPackage.id)?.has(item.number))
+        packageDetails(selectedPackage, packageIndex, item.number)
+    })
   })
-
-  section(fr ? 'Forfaits sélectionnés' : 'Selected packages')
   record.packages.forEach((item, index) => {
-    section(`${fr ? 'Forfait' : 'Package'} ${index + 1}`)
-    row(fr ? 'Numéro' : 'Number', item.number)
-    row(fr ? 'Nom' : 'Name', fr ? item.nameFr || item.nameEn : item.nameEn)
-    row(fr ? 'Portée' : 'Scope', fr ? item.scopeFr || item.scopeEn : item.scopeEn)
-    row(fr ? 'Heures' : 'Hours', item.hours)
-    row(fr ? 'Matériaux' : 'Material', money(item.material))
-    row(fr ? 'Équipements associés' : 'Linked equipment', item.allEquipment
-      ? fr ? 'Tous les équipements' : 'All equipment'
-      : item.equipmentNumbers?.join(', '))
+    if (!renderedPackages.has(item.id)) {
+      section(fr ? 'Forfait sans équipement associé' : 'Package without linked equipment', true)
+      packageDetails(item, index)
+    }
   })
 
-  if (record.laborLines?.length) {
-    section(fr ? 'Main-d’œuvre personnalisée' : 'Custom labor')
-    record.laborLines.forEach((item, index) => {
-      section(`${fr ? 'Ligne' : 'Line'} ${index + 1}`)
-      row(fr ? 'Forfait' : 'Package', record.packages.find((p) => p.id === item.packageId)?.number)
-      row(fr ? 'Équipement' : 'Equipment', item.equipmentNumber)
-      row(fr ? 'Rôle' : 'Role', laborRole(item.role, fr))
-      row(fr ? 'Durée' : 'Time', laborTime(item.time, fr))
-      row(fr ? 'Heures' : 'Hours', item.hours)
-      row(fr ? 'Taux' : 'Rate', money(item.rate))
-    })
+  const remainingLabor = (record.laborLines ?? []).filter(line => !renderedLabor.has(line))
+  if (remainingLabor.length) {
+    section(fr ? 'Main-d’œuvre personnalisée partagée ou non affectée' : 'Shared or unassigned custom labor', true)
+    remainingLabor.forEach(line => laborLine(line, (record.laborLines ?? []).indexOf(line)))
+  }
+  const remainingMaterial = (record.materialLines ?? []).filter(line => !renderedMaterial.has(line))
+  if (remainingMaterial.length) {
+    section(fr ? 'Matériaux personnalisés partagés ou non affectés' : 'Shared or unassigned custom material', true)
+    remainingMaterial.forEach(line => materialLine(line, (record.materialLines ?? []).indexOf(line)))
   }
 
-  if (record.materialLines?.length) {
-    section(fr ? 'Matériaux personnalisés' : 'Custom material')
-    record.materialLines.forEach((item, index) => {
-      section(`${fr ? 'Ligne' : 'Line'} ${index + 1}`)
-      row(fr ? 'Forfait' : 'Package', record.packages.find((p) => p.id === item.packageId)?.number)
-      row(fr ? 'Équipement' : 'Equipment', item.equipmentNumber)
-      row(fr ? 'Description' : 'Description', item.description)
-      row(fr ? 'Fournisseur' : 'Vendor', item.vendor)
-      row(fr ? 'Pièce' : 'Part', item.part)
-      row(fr ? 'Type de pièce' : 'Part type', item.partType === 'kone'
-        ? 'KONE'
-        : item.partType === 'non-kone' ? fr ? 'Hors KONE' : 'Non-KONE' : item.partType)
-      row(fr ? 'Unité de mesure' : 'Unit of measure', item.uom)
-      row(fr ? 'Quantité' : 'Quantity', item.quantity)
-      row(fr ? 'Coût unitaire' : 'Unit cost', money(item.unitCost))
-      row(fr ? 'Prix unitaire' : 'Unit price', money(item.unitPrice))
-      row(fr ? 'Prix de vente' : 'Selling price', money(item.sellingPrice))
-      row(fr ? 'Majoration (%)' : 'Markup (%)', item.markupPercent)
-    })
-  }
+  section(fr ? 'Champs enregistrés de la demande' : 'Saved request fields')
+  savedRequestKeys.forEach(savedField)
+  const shownKeys = new Set<string>([
+    ...savedRequestKeys, ...miscellaneousKeys, 're_supervisor', 're_leadsource', 're_leadcontactname',
+    're_leadsourceemail', 're_prospectaccount', 're_soldto', 're_billto', 're_payer', 're_notesforcttteam',
+  ])
+  record.fields.filter(field => !shownKeys.has(field.key)).forEach(field => savedField(field.key))
 
-  section(fr ? 'Calcul enregistré par Dataverse' : 'Saved Dataverse calculation')
+  section(fr ? 'Renseignements divers pour le devis' : 'Misc Information for Estimate')
+  miscellaneousKeys.forEach(savedField)
+
+  section(fr ? 'Tarification de la proposition' : 'Proposal Pricing')
   if (pricing.re_calculationversion === 'unavailable') {
     row(fr ? 'État du calcul' : 'Calculation status', fr ? 'Indisponible' : 'Unavailable')
   } else if (!pricing.re_calculationversion) {
@@ -219,7 +297,7 @@ export function createEstimatePdf(record: DraftRecord, pricing: PricingRecord, l
     row(fr ? 'Version du calcul' : 'Calculation version', pricing.re_calculationversion)
     row(fr ? 'Date du calcul' : 'Calculated on', pricing.re_calculatedon)
     row(fr ? 'Coût réel total' : 'Total true cost', money(pricing.re_totaltruecost))
-    row(fr ? 'Prix de vente saisi' : 'Entered selling price', money(pricing.re_sellprice))
+    row(fr ? 'Prix de vente saisi' : 'Entered selling price', money(pricing.re_sellprice), true)
     row(fr ? 'Prix de vente suggéré' : 'Suggested selling price', money(pricing.re_suggestedprice))
     row(fr ? 'Prix suggéré avec pièces KONE' : 'Suggested price with KONE material', money(pricing.re_suggestedpricewithkonematerial))
     row(fr ? 'Coût estimé des forfaits' : 'Package estimated cost', money(pricing.re_packageestimatedcost))
@@ -231,7 +309,7 @@ export function createEstimatePdf(record: DraftRecord, pricing: PricingRecord, l
     row(fr ? 'CMII cible de base' : 'Base target CMII', percent(pricing.re_basetargetcmii))
     row(fr ? 'CMII recommandé' : 'Recommended CMII', percent(pricing.re_recommendedcmii))
     row(fr ? 'CMII du prix suggéré' : 'Suggested price CMII', percent(suggestedPriceCmii(pricing)))
-    row(fr ? 'CMII réel' : 'Actual CMII', percent(pricing.re_actualcmii))
+    row(fr ? 'CMII réel' : 'Actual CMII', percent(pricing.re_actualcmii), true)
     row(cmiiVarianceBasis(pricing) === 'suggested'
       ? fr ? 'Écart CMII (vs prix suggéré)' : 'CMII variance (vs suggested price)'
       : fr ? 'Écart CMII (vs CMII recommandé)' : 'CMII variance (vs recommended CMII)', percent(pricing.re_cmiivariance))
