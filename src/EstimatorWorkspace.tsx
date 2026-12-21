@@ -250,18 +250,14 @@ export default function EstimatorWorkspace({
     )
     return () => { active = false }
   }, [session?.userId, requestorProfileAttempt])
-  // Default only after an explicit Sales Lead/Rep selection, never on snapshot load.
+  // Requestor defaults apply only to a deliberate Sales Lead/Rep selection, never to a loaded snapshot.
   const pendingLeadDefaults = useRef(false)
   const manuallyEditedLeadFields = useRef(new Set<'re_leadcontactname' | 're_leadsourceemail'>())
-  useEffect(() => {
-    pendingLeadDefaults.current = false
-    manuallyEditedLeadFields.current.clear()
-  }, [draftId, draftReadRevision])
+  useEffect(() => { pendingLeadDefaults.current = false }, [draftId, draftReadRevision])
   function updateRequestDetail(key: keyof RequestInputs, value: string) {
     if (key === 're_leadsource') {
       pendingLeadDefaults.current = value === leadSourceValues.salesLeadRep
-      if (requestInputs.re_leadcontactname) manuallyEditedLeadFields.current.add('re_leadcontactname')
-      if (requestInputs.re_leadsourceemail) manuallyEditedLeadFields.current.add('re_leadsourceemail')
+      manuallyEditedLeadFields.current.clear()
     }
     updateRequestInput(key, value)
   }
@@ -850,7 +846,8 @@ export default function EstimatorWorkspace({
               <fieldset className="opportunity-group">
               <legend>{t.requestDetails}</legend>
               <RequestFields stage="request" language={language} value={requestInputs} onChange={updateRequestDetail}
-                errors={errors} requestorError={requestorProfileError}
+                errors={errors} requestorName={requestorProfile?.name} requestorEmail={requestorProfile?.email}
+                requestorError={requestorProfileError}
                 onRequestorEdit={(key) => manuallyEditedLeadFields.current.add(key)}
                 onRetryRequestor={() => setRequestorProfileAttempt(attempt => attempt + 1)} />
               {canStart && <button className="button secondary opportunity-preset-action" type="button"

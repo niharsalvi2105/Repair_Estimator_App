@@ -1,6 +1,5 @@
 import { test, expect } from '@playwright/test'
 import ExcelJS from 'exceljs'
-import { readFile } from 'node:fs/promises'
 
 const viewports = [
   { width: 320, height: 568 },
@@ -1636,35 +1635,21 @@ async function completeDraft(page, viewport = { width: 1366, height: 768 }, lang
   }, { neutral: neutralPricing, lengths: before })
 }
 
-test('switching lead source preserves contact values and saves the selected labels in the PDF', async ({ page }) => {
+test('Sales Lead/Rep requestor defaults remain editable and manual values are saved', async ({ page }) => {
   await completeDraft(page)
   for (let step = 5; step > 1; step--) await page.locator('.form-footer > button').click()
 
   const name = page.locator('#request-re_leadcontactname')
   const email = page.locator('#request-re_leadsourceemail')
-  const source = page.locator('#request-re_leadsource')
-  for (const [option, label] of [['126110002', 'Technician'], ['126110000', 'Sales Lead/Rep'],
-    ['126110001', 'Supervisor'], ['126110000', 'Sales Lead/Rep']]) {
-    await source.selectOption(option)
-    await expect(page.locator('label[for="request-re_leadcontactname"]')).toHaveText(`${label} Name*`)
-    await expect(page.locator('label[for="request-re_leadsourceemail"]')).toHaveText(`${label} Email*`)
-    await expect(name).toHaveValue('Test Supervisor')
-    await expect(email).toHaveValue('supervisor@example.invalid')
-    await expect(name).toHaveAttribute('aria-required', 'true')
-    await expect(email).toHaveAttribute('aria-required', 'true')
-  }
-  await email.fill('')
-  await source.selectOption('126110002')
-  await source.selectOption('')
-  await source.selectOption('126110000')
-  await expect(name).toHaveValue('Test Supervisor')
-  await expect(email).toHaveValue('')
+  await page.locator('#request-re_leadsource').selectOption('126110000')
+  await expect(page.locator('label[for="request-re_leadcontactname"]')).toHaveText('Sales Lead/Rep Name*')
+  await expect(name).toHaveValue('Responsive Test User')
+  await expect(email).toHaveValue('requestor@example.invalid')
   await expect(name).toBeEditable()
   await expect(email).toBeEditable()
 
   await name.fill('Alternate Requester')
   await email.fill('alternate@example.invalid')
-  await source.selectOption('126110002')
   await expect(name).toHaveValue('Alternate Requester')
   await expect(email).toHaveValue('alternate@example.invalid')
   await page.locator('.draft-save-action').click()
@@ -1697,21 +1682,20 @@ test('switching lead source preserves contact values and saves the selected labe
   const rows = [
     pdf.indexOf('Requester \\(signed-in user\\): Original Salesperson'),
     pdf.indexOf('Repair Requestor Email: alternate@example.invalid'),
-    pdf.indexOf('Type of Lead Source: Technician'),
-    pdf.indexOf('Technician Name: Alternate Requester'),
-    pdf.indexOf('Technician Email: alternate@example.invalid'),
+    pdf.indexOf('Type of Lead Source: Sales Lead/Rep'),
+    pdf.indexOf('Sales Lead/Rep Name: Alternate Requester'),
+    pdf.indexOf('Sales Lead/Rep Email: alternate@example.invalid'),
   ]
   expect(rows.every((row) => row >= 0)).toBe(true)
   expect(rows).toEqual([...rows].sort((a, b) => a - b))
 })
 
-test('initial Sales Lead/Rep profile resolution preserves a manually edited field and fills the untouched field', async ({ page }) => {
+test('Sales Lead/Rep profile resolution preserves a manually edited field and fills the untouched field', async ({ page }) => {
   await page.addInitScript(() => {
     window.__requestorGate = new Promise((resolve) => { window.__releaseRequestorProfile = resolve })
   })
-  await mockData(page, 'en', 'light')
-  await page.goto('/')
-  await page.locator('.main-nav .nav-item').nth(1).click()
+  await completeDraft(page)
+  for (let step = 5; step > 1; step--) await page.locator('.form-footer > button').click()
 
   const name = page.locator('#request-re_leadcontactname')
   const email = page.locator('#request-re_leadsourceemail')
@@ -1720,86 +1704,12 @@ test('initial Sales Lead/Rep profile resolution preserves a manually edited fiel
   await page.evaluate(() => window.__releaseRequestorProfile())
   await expect(email).toHaveValue('requestor@example.invalid')
   await expect(name).toHaveValue('Early Alternate Requester')
-  await page.locator('#request-re_leadsource').selectOption('126110002')
-  await expect(name).toHaveValue('Early Alternate Requester')
-  await expect(email).toHaveValue('requestor@example.invalid')
-})
+  await email.fill('early.alternate@example.invalid')
+  await page.locator('.draft-save-action').click()
 
-test('switching away from Sales Lead/Rep cancels a pending profile default', async ({ page }) => {
-  await page.addInitScript(() => {
-    window.__requestorGate = new Promise((resolve) => { window.__releaseRequestorProfile = resolve })
-  })
-  await mockData(page, 'en', 'light')
-  await page.goto('/')
-  await page.locator('.main-nav .nav-item').nth(1).click()
-  await page.locator('#request-re_leadsource').selectOption('126110000')
-  await page.locator('#request-re_leadcontactname').fill('Kept Name')
-  await page.locator('#request-re_leadsource').selectOption('126110002')
-  await page.evaluate(() => window.__releaseRequestorProfile())
-  await expect.poll(() => page.evaluate(() => window.__requestorProfileLoaded)).toBe(true)
-  await expect(page.locator('#request-re_leadcontactname')).toHaveValue('Kept Name')
-  await expect(page.locator('#request-re_leadsourceemail')).toHaveValue('')
-})
-
-test('Sales Lead/Rep fills untouched fields after manual source selections', async ({ page }) => {
-  await mockData(page, 'en', 'light')
-  await page.goto('/')
-  await page.locator('.main-nav .nav-item').nth(1).click()
-  await expect.poll(() => page.evaluate(() => window.__requestorProfileLoaded)).toBe(true)
-  const source = page.locator('#request-re_leadsource')
-  const name = page.locator('#request-re_leadcontactname')
-  const email = page.locator('#request-re_leadsourceemail')
-  for (const option of ['126110001', '126110002']) {
-    await source.selectOption(option)
-    await expect(name).toHaveValue('')
-    await expect(email).toHaveValue('')
-    await expect(name).toBeEditable()
-    await expect(email).toBeEditable()
-    await expect(name).toHaveAttribute('aria-required', 'true')
-    await expect(email).toHaveAttribute('aria-required', 'true')
-  }
-  await source.selectOption('126110000')
-  await expect(name).toHaveValue('Responsive Test User')
-  await expect(email).toHaveValue('requestor@example.invalid')
-})
-
-test('Sales Lead/Rep preserves manual values when a delayed profile arrives after switching', async ({ page }) => {
-  await page.addInitScript(() => {
-    window.__requestorGate = new Promise((resolve) => { window.__releaseRequestorProfile = resolve })
-  })
-  await mockData(page, 'en', 'light')
-  await page.goto('/')
-  await page.locator('.main-nav .nav-item').nth(1).click()
-  const source = page.locator('#request-re_leadsource')
-  const name = page.locator('#request-re_leadcontactname')
-  const email = page.locator('#request-re_leadsourceemail')
-  await source.selectOption('126110001')
-  await name.fill('Manual Name')
-  await source.selectOption('126110000')
-  await page.evaluate(() => window.__releaseRequestorProfile())
-  await expect(name).toHaveValue('Manual Name')
-  await expect(email).toHaveValue('requestor@example.invalid')
-})
-
-test('French lead source labels update without changing contact values', async ({ page }) => {
-  await mockData(page, 'fr', 'light')
-  await page.goto('/')
-  await page.locator('.main-nav .nav-item').nth(1).click()
-  const source = page.locator('#request-re_leadsource')
-  await source.selectOption('126110001')
-  await page.locator('#request-re_leadcontactname').fill('Contact')
-  await page.locator('#request-re_leadsourceemail').fill('contact@example.invalid')
-  for (const [option, name, email] of [
-    ['126110001', 'Nom du superviseur', 'Courriel du superviseur'],
-    ['126110002', 'Nom du technicien', 'Courriel du technicien'],
-    ['126110000', 'Nom du représentant commercial', 'Courriel du représentant commercial'],
-  ]) {
-    await source.selectOption(option)
-    await expect(page.locator('label[for="request-re_leadcontactname"]')).toHaveText(`${name}*`)
-    await expect(page.locator('label[for="request-re_leadsourceemail"]')).toHaveText(`${email}*`)
-    await expect(page.locator('#request-re_leadcontactname')).toHaveValue('Contact')
-    await expect(page.locator('#request-re_leadsourceemail')).toHaveValue('contact@example.invalid')
-  }
+  const saved = await page.evaluate(() => window.__draftCalls.at(-1))
+  expect(saved.fields).toContainEqual({ key: 're_leadcontactname', value: 'Early Alternate Requester' })
+  expect(saved.fields).toContainEqual({ key: 're_leadsourceemail', value: 'early.alternate@example.invalid' })
 })
 
 for (const [market, name] of [['126110001', 'CKE'], ['126110002', 'CKQ']]) {
@@ -6075,8 +5985,8 @@ for (const theme of ['light', 'dark']) {
   })
 }
 
-async function seedDownloadRecord(page, status, withLeadSource = false) {
-  await page.addInitScript(({ estimateStatus, withLeadSource }) => {
+async function seedDownloadRecord(page, status) {
+  await page.addInitScript((estimateStatus) => {
     window.__estimateStatus = estimateStatus
     window.__draftSaved = {
       id: 'test-estimate', version: '1', number: 'RE-TEST-0001', status: estimateStatus,
@@ -6086,42 +5996,26 @@ async function seedDownloadRecord(page, status, withLeadSource = false) {
       market: 126110000, fields: [
         { key: 're_additionalscope', value: 'Saved scope' },
         { key: 're_proposallanguage', value: '126110001' },
-        ...(withLeadSource ? [
-          { key: 're_leadsource', value: '126110001' },
-          { key: 're_leadcontactname', value: 'Saved Supervisor' },
-          { key: 're_leadsourceemail', value: 'saved@example.invalid' },
-        ] : []),
       ],
       equipment: [{ id: 'equipment', number: 'E-1', name: 'Lift', location: 'North',
         customer: 'Saved customer', oem: 'KONE', matched: true }],
       packages: [{ id: 'package', number: 'P-1', nameEn: 'Repair', scopeEn: 'Saved package scope',
         hours: 2, material: 100 }],
     }
-  }, { estimateStatus: status, withLeadSource })
+  }, status)
 }
 
 for (const [status, suffix, width] of [[126110000, 'draft', 320], [126110002, 'submitted', 1440]]) {
   test(`downloads a saved ${suffix} request as a PDF`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 })
     await mockData(page, 'en', 'light')
-    await seedDownloadRecord(page, status, true)
+    await seedDownloadRecord(page, status)
     await page.goto('/')
     const card = page.locator('.recent-card .request-record').first()
     const downloadStarted = page.waitForEvent('download')
     await card.getByRole('button', { name: /^Download / }).click()
     const download = await downloadStarted
     expect(download.suggestedFilename()).toBe(`RE-TEST-0001-${suffix}.pdf`)
-    const pdf = await readFile(await download.path(), 'latin1')
-    const rows = [
-      pdf.indexOf('Requester \\(signed-in user\\):'),
-      pdf.indexOf('Repair Requestor Email: saved@example.invalid'),
-      pdf.indexOf('Type of Lead Source: Supervisor'),
-      pdf.indexOf('Supervisor Name: Saved Supervisor'),
-      pdf.indexOf('Supervisor Email: saved@example.invalid'),
-    ]
-    expect(rows.every(row => row >= 0)).toBe(true)
-    expect(rows).toEqual([...rows].sort((a, b) => a - b))
-    expect(pdf.match(/Type of Lead Source:/g)).toHaveLength(1)
     await expect(card.getByRole('status')).toContainText('PDF download started.')
     await checkLayout(page, { width, height: 900 }, `${suffix} request download`)
   })

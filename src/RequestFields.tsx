@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { decimalInputDisplay } from './data/numberDisplay'
 import { calculateBillingPayments } from './data/billingPayments'
-import { leadSourceFieldKeys, leadSourceLabels, leadSourceValidationErrors, leadSourceValues, requiredRequestDetailKeys, statedRateError } from './data/requestValidation'
+import { leadSourceDefaults, leadSourceFieldKeys, leadSourceValidationErrors, leadSourceValues, requiredRequestDetailKeys, statedRateError } from './data/requestValidation'
 import { getDraftChoices } from './data/draftChoiceRepository'
 import { choiceOptionsForField, type DraftChoices } from './data/draftChoices'
 import { ChoiceSelect } from './ChoiceSelect'
@@ -98,7 +98,7 @@ function useDraftChoices(enabled: boolean) {
 }
 
 export function RequestFields({ stage, language, value, onChange, readOnly = false, currency, errors = {},
-  marginJustificationRequired = false, requestorError, onRetryRequestor,
+  marginJustificationRequired = false, requestorName = '', requestorEmail = '', requestorError, onRetryRequestor,
   onRequestorEdit }: {
   stage: 'request' | 'cost' | 'taxfreight' | 'pricing' | 'partner' | 'labortime'
   language: 'en' | 'fr'
@@ -108,6 +108,8 @@ export function RequestFields({ stage, language, value, onChange, readOnly = fal
   currency?: string
   errors?: Record<string, string | undefined>
   marginJustificationRequired?: boolean
+  requestorName?: string
+  requestorEmail?: string
   requestorError?: string
   onRetryRequestor?: () => void
   onRequestorEdit?: (key: 're_leadcontactname' | 're_leadsourceemail') => void
@@ -122,7 +124,6 @@ export function RequestFields({ stage, language, value, onChange, readOnly = fal
   const choices = useDraftChoices(hasChoices)
   const fr = language === 'fr'
   const leadErrors = leadSourceValidationErrors(value, language)
-  const sourceLabels = leadSourceLabels(value.re_leadsource, language)
   const isSalesLeadRep = value.re_leadsource === leadSourceValues.salesLeadRep
   const downPaymentPercent = billingDownPaymentPercent[value.re_billingplan ?? '']
   let paymentDetails: ReactNode
@@ -173,8 +174,20 @@ export function RequestFields({ stage, language, value, onChange, readOnly = fal
         const id = `request-${field.key}`
         const key = field.key
         if ((key === 're_leadcontactname' || key === 're_leadsourceemail') && !value.re_leadsource) return null
-        const label = key === 're_leadcontactname' ? sourceLabels?.name ?? (fr ? field.fr : field.en)
-          : key === 're_leadsourceemail' ? sourceLabels?.email ?? (fr ? field.fr : field.en)
+        const sourceName = value.re_leadsource === leadSourceValues.salesLeadRep
+          ? (fr ? 'Nom du demandeur de réparation' : 'Sales Lead/Rep Name')
+          : value.re_leadsource === leadSourceValues.supervisor
+            ? (fr ? 'Nom du superviseur' : 'Supervisor Name')
+            : value.re_leadsource === leadSourceValues.technician
+              ? (fr ? 'Nom du technicien' : 'Technician Name') : field.en
+        const sourceEmail = value.re_leadsource === leadSourceValues.salesLeadRep
+          ? (fr ? 'Courriel du demandeur de réparation' : 'Repair Requestor Email')
+          : value.re_leadsource === leadSourceValues.supervisor
+            ? (fr ? 'Courriel du superviseur' : 'Supervisor Email')
+            : value.re_leadsource === leadSourceValues.technician
+              ? (fr ? 'Courriel du technicien' : 'Technician Email') : field.en
+        const label = key === 're_leadcontactname' ? sourceName
+          : key === 're_leadsourceemail' ? sourceEmail
             : language === 'fr' ? field.fr : field.en
         const rateField = key === 're_statedlaborrate'
         const taxOrFreight = key === 're_usetax' || key === 're_freight'
@@ -190,7 +203,14 @@ export function RequestFields({ stage, language, value, onChange, readOnly = fal
             <FieldError id={id} message={error} />
             {field.choice ? <ChoiceSelect id={id} language={language} value={value[key] ?? ''}
               options={choices.choices?.[key] ? choiceOptionsForField(key, choices.choices[key]) : undefined}
-              onChange={(next) => onChange(key, next)} readOnly={readOnly} error={error} required={required} />
+              onChange={(next) => {
+                onChange(key, next)
+                if (key === 're_leadsource') {
+                  const defaults = leadSourceDefaults(next, { name: requestorName, email: requestorEmail })
+                  onChange('re_leadcontactname', defaults.re_leadcontactname)
+                  onChange('re_leadsourceemail', defaults.re_leadsourceemail)
+                }
+              }} readOnly={readOnly} error={error} required={required} />
             : field.type === 'textarea' ? (
               <textarea id={id} className="text-input request-textarea" value={value[key] ?? ''}
                 aria-required={required}

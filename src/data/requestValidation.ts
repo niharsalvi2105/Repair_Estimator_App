@@ -15,26 +15,15 @@ export const leadSourceValues = {
   technician: '126110002',
 } as const
 
-export function leadSourceLabels(source: string | undefined, language: 'en' | 'fr') {
-  const fr = language === 'fr'
-  switch (source) {
-    case leadSourceValues.salesLeadRep:
-      return { name: fr ? 'Nom du représentant commercial' : 'Sales Lead/Rep Name',
-        email: fr ? 'Courriel du représentant commercial' : 'Sales Lead/Rep Email' }
-    case leadSourceValues.supervisor:
-      return { name: fr ? 'Nom du superviseur' : 'Supervisor Name',
-        email: fr ? 'Courriel du superviseur' : 'Supervisor Email' }
-    case leadSourceValues.technician:
-      return { name: fr ? 'Nom du technicien' : 'Technician Name',
-        email: fr ? 'Courriel du technicien' : 'Technician Email' }
-    default:
-      return undefined
-  }
-}
-
 export const leadSourceFieldKeys = [
   're_leadsource', 're_leadcontactname', 're_leadsourceemail',
 ] as const satisfies readonly (keyof RequestInputs)[]
+
+export function leadSourceDefaults(source: string, requestor: { name: string; email: string }) {
+  return source === leadSourceValues.salesLeadRep
+    ? { re_leadcontactname: requestor.name, re_leadsourceemail: requestor.email }
+    : { re_leadcontactname: '', re_leadsourceemail: '' }
+}
 
 export function leadSourceValidationErrors(inputs: RequestInputs, language: 'en' | 'fr'):
   Partial<Record<(typeof leadSourceFieldKeys)[number], string>> {
