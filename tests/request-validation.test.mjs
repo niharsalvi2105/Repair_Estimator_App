@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { customCostsError, konePricingConflict, leadSourceDefaults, leadSourceValidationErrors, leadSourceValues, phoneNumberError, pricingUnavailableMessage, statedRateError, submissionErrorMessage, whitespaceOnlyError } from '../src/data/requestValidation.ts'
+import { customCostsError, konePricingConflict, leadSourceValidationErrors, leadSourceValues, phoneNumberError, pricingUnavailableMessage, statedRateError, submissionErrorMessage, whitespaceOnlyError } from '../src/data/requestValidation.ts'
 
 test('labor validation accepts roundable hours but rejects zero after rounding and raw out-of-range values', () => {
   const line = { id: 'labor', packageId: 'custom', role: 126110000, time: 126110000 }
@@ -74,15 +74,6 @@ test('lead source requires a supported choice, a name and a valid email address'
   assert.ok(leadSourceValidationErrors({
     re_leadsource: 'invalid', re_leadcontactname: 'Person', re_leadsourceemail: 'person@example.invalid',
   }, 'en').re_leadsource)
-})
-
-test('Sales Lead/Rep defaults to the current requestor and other sources clear those values', () => {
-  const requestor = { name: 'Repair Requestor', email: 'requestor@example.invalid' }
-  assert.deepEqual(leadSourceDefaults(leadSourceValues.salesLeadRep, requestor), {
-    re_leadcontactname: requestor.name, re_leadsourceemail: requestor.email,
-  })
-  for (const source of [leadSourceValues.supervisor, leadSourceValues.technician, ''])
-    assert.deepEqual(leadSourceDefaults(source, requestor), { re_leadcontactname: '', re_leadsourceemail: '' })
 })
 
 test('pricing failures explain saved state and rate remediation without claiming a specific cause', () => {

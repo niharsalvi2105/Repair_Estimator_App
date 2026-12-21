@@ -2,6 +2,62 @@
 
 ## 1. Scope and evidence
 
+### Lead Source PDF placement (local source; not deployed)
+
+The existing saved-record PDF displays Type of Lead Source immediately after
+Repair Requestor Email and before the source-specific name and email, once only.
+It uses the saved form choice and localized choice metadata, falling back to
+the generated English choice labels when metadata is unavailable; an absent
+value displays `—`. The existing requestor and contact fields are unchanged.
+Local PDF unit and mocked browser tests cover ordering and selected values;
+tenant data and published-app behavior have not been verified. No deployment
+or publication was performed.
+
+### Repair Estimate PDF layout (local source; not deployed)
+
+The existing jsPDF template now orders Request details according to the
+business reference, retains additional existing fields, and nests saved
+packages beneath their associated equipment. The header includes `KONE
+Internal`; page headers and request-ID/page footers repeat. Saved request
+fields and Misc Information for Estimate follow the equipment details.
+Proposal Pricing retains the saved calculation values and additionally bolds
+the entered selling price and actual CMII. English and French remain supported.
+Long rows continue across pages without truncation.
+
+Equipment-specific custom labor/material appears with its package. Shared or
+unassigned lines appear once in separate sections; no allocation is introduced.
+Saved package hours and material are labelled per equipment, not as package-wide
+totals. The business must clarify shared allocations and the requested Total
+Hours/Total Material basis before those can be presented as totals. The legacy
+`re_supervisor` value is shown when present; the form remains unchanged.
+
+Local PDF and mocked browser tests cover ordering, associations, shared lines,
+long pagination, the generated attachment budget, and draft/submitted download,
+share and Submit paths. A synthetic PDF was visually inspected locally. These
+checks do not prove tenant data availability or email delivery. Nothing was
+deployed or published.
+
+### Lead Source labels and value preservation (local source; not deployed)
+
+The required Name and Email labels now follow Sales Lead/Rep, Supervisor or
+Technician immediately in English and French. The shared saved-record PDF uses
+the same source-specific labels for its name and second email rows; its separate
+Repair Requestor Email row is retained. Selecting Sales
+Lead/Rep fills untouched empty fields from the signed-in user's profile, even
+after another source was selected and when the profile arrives later. Existing
+values and manually cleared fields are preserved. Selecting Supervisor or
+Technician never applies profile defaults and cancels pending defaults; existing
+values remain visible and editable.
+Validation, field limits and Save/Submit mappings are unchanged.
+
+Local PDF unit and mocked browser tests cover the three sources, both languages,
+value preservation, switching to Sales Lead/Rep, delayed defaults and a
+Technician submission attachment.
+These do not verify Dataverse persistence or delivery. No app publication,
+deployment or live PDF verification was performed. This section supersedes
+older descriptions below that say switching sources clears lead values or that
+the PDF always uses Sales Lead/Rep labels.
+
 ### PR #23 review fixes (local source; not deployed)
 
 Changes in local source only. Nothing has been published or deployed.
@@ -1569,7 +1625,7 @@ Source: [App](../src/App.tsx), [submission display](../src/data/submissionDelive
 
 ### Submit PDF attachment (local source; not deployed)
 
-The Submit action saves current inputs, renders the PDF from that server-saved request and saved pricing, marks the PDF Submitted, and passes its filename/base64 in the submit request. Immediately after Currency code and before Market, Request details prints Requester (signed-in user), Repair Requestor Email, Type of Lead Source, Sales Lead/Rep Name, and Sales Lead/Rep Email, in that order. The lead source uses its choice label; name and email use the final saved request fields. Both email labels use the existing `re_leadsourceemail` value; no separate Sales Lead/Rep email field exists. Empty values display `—`, and the fields are not repeated in the later saved-fields section. The Drafts plugin validates the PDF and queues it with the immutable export snapshot; the generated review-email flow reads the linked export payload and attaches it as `application/pdf`. Missing PDF delivery configuration or a failed queue returns an explicit error and does not submit. API callers that omit a PDF use the legacy direct path only when export configuration is absent or disabled; enabled export configuration rejects a missing PDF.
+The Submit action saves current inputs, renders the PDF from that server-saved request and saved pricing, marks the PDF Submitted, and passes its filename/base64 in the submit request. Request details prints the Lead Source choice in the reference order, and retains Requester (signed-in user), Repair Requestor Email, and the source-specific Name and Email as additional details. Name and email use the final saved request fields. Both email labels use the existing `re_leadsourceemail` value; no separate Sales Lead/Rep email field exists. Empty values display `—`, and the fields are not repeated in the later saved-fields section. The Drafts plugin validates the PDF and queues it with the immutable export snapshot; the generated review-email flow reads the linked export payload and attaches it as `application/pdf`. Missing PDF delivery configuration or a failed queue returns an explicit error and does not submit. API callers that omit a PDF use the legacy direct path only when export configuration is absent or disabled; enabled export configuration rejects a missing PDF.
 
 No new Dataverse columns or workbook attachment behavior are introduced. Focused Node tests passed 44/44; the TypeScript build and changed-file ESLint passed; the backend pricing/plugin suite passed 179/179 and the Drafts console harness passed. Coverage includes saved-record PDF generation, request limits, queue persistence, configuration gating and generated email attachment mapping. No flow/app deployment, tenant verification or real submission email was performed for this change; the Dev export configuration remains a prerequisite.
 
@@ -1594,9 +1650,8 @@ Each Draft or Submitted request card has an accessible Download action. The acti
 loads the latest saved snapshot through the existing `re_DraftEstimate` load
 operation, retrieves saved pricing and currency, and exports the request fields,
 customer details, equipment, packages, custom labor/material lines and saved
-pricing breakdown to PDF. Immediately after Currency code and before Market,
-Request details lists Requester (signed-in user), Repair Requestor Email, Type
-of Lead Source, Sales Lead/Rep Name and Sales Lead/Rep Email, in that order. Both
+pricing breakdown to PDF. Request details lists the Lead Source choice in
+reference order and retains the requester and source-specific contact details. Both
 email labels use the same saved request email; empty lead values display `—`.
 These fields are not repeated in the later saved-fields section. Draft PDFs
 are marked `DRAFT`; filenames contain the
