@@ -2,59 +2,27 @@
 
 ## 1. Purpose, evidence and reading guide
 
-### Lead Source PDF placement (local source; not deployed)
-
-The PDF now shows the existing `re_repairestimate.re_leadsource` choice after
-`re_leadsourceemail` (Repair Requestor Email) and before the source-specific
-name and email rows. No table, column, API, persistence or permission changes
-are introduced. Local PDF unit and mocked browser tests cover the saved choice
-and row order; they do not establish tenant persistence or delivery. No tenant
-verification, deployment or app publication was performed.
-
-### PDF layout reordering (local source; not deployed)
-
-The PDF presentation now groups existing saved package snapshots by their
-equipment assignments and places equipment-specific custom lines with their
-package. Shared or unassigned lines remain separate and appear once. No new
-allocation, pricing calculation, table, column, API, flow, permission or
-persistence change is introduced. Existing `re_repairestimate` saved inputs,
-equipment/package snapshots and custom labor/material lines provide the data;
-the existing saved pricing columns provide Proposal Pricing. A legacy
-`re_supervisor` value is displayed if returned; no new entry field is added.
-
-Saved package hours and material are per-equipment snapshot values. Their
-interpretation as requested totals, and shared-line allocation, remain open
-business decisions. Local PDF unit tests and mocked browser download/share/
-Submit tests passed; the synthetic preview was visually inspected locally.
-No tenant read-back, delivery verification, app publication or deployment was
-performed.
-
 ### Lead Source defaults and PDF details (local source; not deployed)
 
 The request UI uses the existing `re_repairestimate.re_leadsource`,
-`re_leadcontactname` and `re_leadsourceemail` mappings. Selecting Sales Lead/Rep
-defaults empty, untouched name and email fields from the caller's `systemuser`
-profile, including after switching from another source. Both fields are editable;
-existing values and manually cleared fields are preserved. If the profile
-arrives later, untouched empty fields receive their defaults. Supervisor and
-Technician never trigger profile defaults; switching to either cancels pending
-defaults without clearing values.
+`re_leadcontactname` and `re_leadsourceemail` mappings. Sales Lead/Rep
+selection defaults the name and email from the caller's `systemuser` profile,
+but both fields are editable. If the profile arrives later, fields already
+edited by the user are preserved and untouched fields receive their defaults.
 The existing Save/Submit payload persists the entered values; no schema, API,
 plugin or permission change is introduced.
 
-The saved-record PDF places the lead-source choice in the requested details
-order and retains the existing salesperson value, saved lead name and saved
-lead email. Both email labels show
+The saved-record PDF places the existing salesperson value, saved lead email,
+lead-source choice label, saved lead name and the same saved lead email again
+between Currency code and Market. Both email labels therefore show
 `re_leadsourceemail`, not independent addresses. Missing values display `—`;
-the lead fields are not repeated in the later saved-fields section. The name
-and second email labels reflect the saved Sales Lead/Rep, Supervisor or
-Technician choice; the separate Repair Requestor Email label is unchanged. This
+the lead fields are not repeated in the later saved-fields section. This
 template is used for request-card downloads and Submit attachments; it does
 not add a Dataverse field. Name and email retain their existing 100- and
 254-character limits respectively.
 
-Local PDF and mocked browser regressions cover source-specific labels and
-preserved values; they do not establish tenant persistence or delivery.
+The app reference records local PDF and mocked browser regression results for
+the source change. Those tests do not establish tenant persistence or delivery.
 No app publication, deployment or live PDF verification was performed for this
 change; the previously documented partial rollout and Submit limitations remain.
 
