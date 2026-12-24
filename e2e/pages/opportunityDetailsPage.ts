@@ -1,4 +1,5 @@
-import { expect, type Locator, type Page } from '@playwright/test'
+import { expect } from '@playwright/test'
+import { BasePage } from './basePage'
 
 export type OpportunityData = {
   title: string
@@ -12,26 +13,10 @@ export type OpportunityData = {
 
 export type Detail = { key: string, kind: 'text' | 'choice' | 'number', value?: string, required: boolean }
 
-// The only wait between actions; 1.5s keeps headed runs easy to follow.
-const PAUSE_MS = 1500
-
-export class CreateEstimatePage {
-  constructor(readonly page: Page) {}
-
+// Step 1: Opportunity details, including the Repair request details section.
+export class OpportunityDetailsPage extends BasePage {
   // ==================== LOCATORS (relative XPath only) ====================
 
-  private xpath = (expression: string): Locator => this.page.locator(`xpath=${expression}`)
-  private byId = (id: string): Locator => this.xpath(`//*[@id='${id}']`)
-
-  // Shell and navigation
-  readonly marketSelect = this.xpath(`//label[contains(@class,'market-control')]//select`)
-  readonly newRequestMenu = this.xpath(`(//nav[@aria-label='Main navigation']//button[contains(@class,'nav-item')])[2]`)
-  readonly activeStepNumber = this.xpath(
-    `//div[contains(@class,'stepper')]//div[@aria-current='step']//span[contains(@class,'step-number')]`)
-  readonly nextButton = this.xpath(
-    `//*[contains(@class,'footer-actions')]//button[contains(@class,'footer-next-action')]`)
-
-  // Opportunity step
   readonly titleInput = this.byId('estimate-title')
   readonly branchInput = this.byId('branch-select')
   readonly branchOptions = this.byId('branch-options')
@@ -49,61 +34,12 @@ export class CreateEstimatePage {
     `//button[normalize-space()='Change Contact' or normalize-space()='Changer de contact']`)
   readonly emailInput = this.byId('customer-email')
 
-  // Equipment and packages step
-  readonly equipmentInput = this.byId('equipment-search')
-  readonly equipmentOptions = this.byId('equipment-options')
-  readonly firstEquipmentOption = this.xpath(`(//ul[@id='equipment-options']//button)[1]`)
-  readonly packageInput = this.byId('package-search')
-  readonly packageOptions = this.byId('package-options')
-  readonly firstPackageOption = this.xpath(`(//ul[@id='package-options']//button)[1]`)
-  readonly firstSelectedCard = this.xpath(`(//section[contains(@class,'selected-card')])[1]`)
+  // A Repair request details field by its key, for example re_supervisor
+  requestField = (key: string) => this.byId(`request-${key}`)
+  // The label of a Repair request details field; it changes with the chosen Lead Source
+  requestLabel = (key: string) => this.xpath(`//label[@for='request-${key}']`)
 
-  // Parameterised: any field by id, its error message, and a Repair request details field
-  field = (id: string): Locator => this.byId(id)
-  error = (id: string): Locator => this.byId(`${id}-error`)
-  requestField = (key: string): Locator => this.byId(`request-${key}`)
-
-  // ==================== ACTIONS: generic helpers ====================
-
-  pause = () => this.page.waitForTimeout(PAUSE_MS)
-
-  // Centers an element so its dropdown list opens fully inside the viewport.
-  centerInView = (locator: Locator) =>
-    locator.evaluate((el) => el.scrollIntoView({ block: 'center' }), undefined, { timeout: 10000 })
-
-  async pickFromList(input: Locator, text: string, options: Locator) {
-    await this.centerInView(input)
-    await input.fill(text)
-    await expect(options).toBeVisible()
-    await this.centerInView(options)
-  }
-
-  async pickNativeOption(select: Locator, value: string) {
-    await this.centerInView(select)
-    await select.selectOption(value)
-  }
-
-  // ==================== ACTIONS: navigation ====================
-
-  async openNewRequest() {
-    await expect(this.marketSelect).toBeEnabled()
-    await this.newRequestMenu.click()
-    await this.expectStep('1')
-  }
-
-  async clickNext() {
-    await this.centerInView(this.nextButton)
-    await this.nextButton.click()
-  }
-
-  async clickNextStayingOnStep1() {
-    await this.clickNext()
-    await this.expectStep('1')
-  }
-
-  expectStep = (step: '1' | '2') => expect(this.activeStepNumber).toHaveText(step)
-
-  // ==================== ACTIONS: Opportunity step ====================
+  // ==================== ACTIONS: Opportunity fields ====================
 
   fillTitle = (title: string) => this.titleInput.fill(title)
 
@@ -171,6 +107,35 @@ export class CreateEstimatePage {
     await this.pause()
   }
 
+  // Name and email stay hidden until a Lead Source is chosen.
+  async expectLeadSourceFieldsHidden() {
+    await this.centerInView(this.requestField('re_leadsource'))
+    await expect(this.requestField('re_leadcontactname')).toHaveCount(0)
+    await expect(this.requestField('re_leadsourceemail')).toHaveCount(0)
+    await this.pause()
+  }
+
+  // Choosing a source shows its own name and email labels; Sales Lead Rep also locks and pre-fills them.
+  async expectLeadSourceFields(source: { value: string, nameLabel: string, emailLabel: string, locked: boolean }) {
+    await this.selectLeadSource(source.value)
+    await expect(this.requestLabel('re_leadcontactname')).toContainText(source.nameLabel)
+    await expect(this.requestLabel('re_leadsourceemail')).toContainText(source.emailLabel)
+    await expect(this.requestField('re_leadcontactname')).toBeVisible()
+    await expect(this.requestField('re_leadsourceemail')).toBeVisible()
+    if (source.locked) {
+      await expect(this.requestField('re_leadcontactname')).toHaveAttribute('readonly', '')
+      await expect(this.requestField('re_leadsourceemail')).toHaveAttribute('readonly', '')
+      await expect(this.requestField('re_leadcontactname')).not.toHaveValue('')
+      await expect(this.requestField('re_leadsourceemail')).not.toHaveValue('')
+    } else {
+      await expect(this.requestField('re_leadcontactname')).not.toHaveAttribute('readonly', '')
+      await expect(this.requestField('re_leadsourceemail')).not.toHaveAttribute('readonly', '')
+      await expect(this.requestField('re_leadcontactname')).toHaveValue('')
+      await expect(this.requestField('re_leadsourceemail')).toHaveValue('')
+    }
+    await this.pause()
+  }
+
   // A source other than Sales Lead Rep leaves name and email empty, so both must be typed.
   async fillLeadSource(source: { value: string, name: string, email: string }) {
     await this.selectLeadSource(source.value)
@@ -178,29 +143,17 @@ export class CreateEstimatePage {
     await this.fillText('re_leadsourceemail', source.email)
   }
 
-  // ==================== ACTIONS: Equipment and packages step ====================
-
-  async selectEquipmentAndPackage(equipmentSearch: string, packageSearch: string) {
-    await this.pickFromList(this.equipmentInput, equipmentSearch, this.equipmentOptions)
-    await this.firstEquipmentOption.click()
-    await this.pickFromList(this.packageInput, packageSearch, this.packageOptions)
-    await this.firstPackageOption.click()
-    await this.packageInput.press('Escape')
-    await expect(this.firstSelectedCard).toBeVisible()
+  // Fills everything on the step with valid data, ready for Next.
+  async completeStep(data: OpportunityData, leadSource: { value: string, name: string, email: string }, details: Detail[]) {
+    await this.fillOpportunity(data)
+    await this.fillLeadSource(leadSource)
+    for (const detail of details) await this.fillDetail(detail)
   }
 
-  // ==================== ACTIONS: validation messages ====================
+  // ==================== ACTIONS: navigation ====================
 
-  async expectError(id: string, message: string) {
-    await this.centerInView(this.error(id))
-    await expect(this.error(id)).toHaveText(message)
-    await this.pause()
-  }
-
-  expectInvalid = (id: string) => expect(this.field(id)).toHaveAttribute('aria-invalid', 'true')
-
-  async expectErrorCleared(id: string) {
-    await expect(this.error(id)).toHaveCount(0)
-    await this.pause()
+  async clickNextStayingOnStep1() {
+    await this.clickNext()
+    await this.expectStep('1')
   }
 }

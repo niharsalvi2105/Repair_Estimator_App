@@ -62,7 +62,7 @@ export async function mockApp(page: Page, { language = 'en', theme = 'light', ro
         status:input.mode === 'submit' ? 126110002 : 126110000,
         version:String(Number(window.__draftSaved?.version || 0) + 1),
         number:'0000000042', salesperson:'Original Salesperson',
-        equipment:input.equipment, packages:input.packages.map((p) => ({...p, hours:2.5, material:125})),
+        equipment:input.equipment, packages:input.packages.map((p) => ({...p, hours:2, material:50})),
         laborLines:(input.laborLines || []).map((line) => ({...line, rate:line.rate ?? 200})),
         materialLines:input.materialLines || [] };
       return structuredClone(window.__draftSaved);
@@ -129,15 +129,17 @@ export async function mockApp(page: Page, { language = 'en', theme = 'light', ro
     export async function getPackageCostRates() {
       return [0,1,2].flatMap(role => [0,1].map(time => ({role:126110000+role,time:126110000+time,rate:100+role*50+time*75})));
     }
-    const equipment = { re_equipmentid:'test-equipment', re_equipment:'TEST123', re_equipmentname:'Test elevator',
-      re_functionallocation:'Test location', re_soldtoname:'Acme Corporation', re_oem:'Test OEM', re_equipmentage:20 };
-    export async function searchEquipment() { return [equipment]; }
-    export async function findEquipmentByNumbers(branchId, numbers) { return numbers.includes('TEST123') ? [equipment] : []; }
-    export async function listPackages() { return [{
-      re_repairpackageid:'test-package', re_packagenumber:'PKG001',
-      re_packagenameen:'Repair package', re_packagenamefr:'Forfait de réparation',
+    const equipmentList = ['TEST123', 'TEST456', 'TEST789'].map((number, index) => ({
+      re_equipmentid: index ? 'test-equipment-' + (index + 1) : 'test-equipment', re_equipment:number,
+      re_equipmentname:'Test elevator ' + (index + 1), re_functionallocation:'Test location',
+      re_soldtoname:'Acme Corporation', re_oem:'Test OEM', re_equipmentage:20 }));
+    export async function searchEquipment() { return equipmentList; }
+    export async function findEquipmentByNumbers(branchId, numbers) { return equipmentList.filter((item) => numbers.includes(item.re_equipment)); }
+    export async function listPackages() { return ['PKG001', 'PKG002', 'PKG003'].map((number, index) => ({
+      re_repairpackageid: index ? 'test-package-' + (index + 1) : 'test-package', re_packagenumber:number,
+      re_packagenameen:'Repair package ' + (index + 1), re_packagenamefr:'Forfait de réparation ' + (index + 1),
       re_mechanichours:2, re_materialmisctaxcost:50, re_proposalscopeen:'Representative scope text.',
-      re_effectivefrom:'2020-01-01' }]; }
+      re_effectivefrom:'2020-01-01' })); }
     export async function getTransactionCurrencyCode() { return 'CAD'; }
     export async function listEstimates() { return { records:[], skipToken:undefined }; }`))
 }

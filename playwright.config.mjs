@@ -2,7 +2,7 @@ import { defineConfig } from '@playwright/test'
 
 export default defineConfig({
   testDir: '.\\e2e',
-  fullyParallel: true,
+  fullyParallel: false,
   workers: 2,
   timeout: 60000,
   expect: { timeout: 10000 },
@@ -10,6 +10,10 @@ export default defineConfig({
   use: {
     baseURL: 'http://127.0.0.1:5186',
     browserName: 'chromium',
+    // Headed runs open maximized; a null viewport lets the page fill the window.
+    viewport: null,
+    // SLOW_MO=1500 pauses after every browser action so a headed run is easy to watch.
+    launchOptions: { args: ['--start-maximized'], slowMo: Number(process.env.SLOW_MO) || 0 },
     screenshot: 'only-on-failure',
     trace: 'retain-on-failure',
   },
