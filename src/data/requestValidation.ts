@@ -4,7 +4,7 @@ import { roundDecimal } from './decimalRounding.ts'
 import type { RequestInputs } from '../RequestFields'
 
 export const requiredRequestDetailKeys = [
-  're_supervisor', 're_workcenterrequest', 're_numberoftechs', 're_hasbeenapproved',
+  're_workcenterrequest', 're_numberoftechs', 're_hasbeenapproved',
   're_nationalaccount', 're_emergency', 're_customerbudgeted', 're_papertype',
   're_consultantinvolved', 're_competingbids', 're_proposallanguage',
 ] as const satisfies readonly (keyof RequestInputs)[]

@@ -16,6 +16,7 @@ const draft = {
   customer: 'Example customer',
   email: 'customer@example.com',
   phone: '555-1234',
+  salesperson: 'Signed-in User',
   market: 126110000,
   fields: [
     { key: 're_leadsource', value: '126110000' },
@@ -55,9 +56,25 @@ test('creates a clearly marked PDF with saved request and pricing values', () =>
   assert.match(output, /DRAFT/)
   assert.match(output, /Replace the pump/)
   assert.match(output, /Proposal language: French/)
-  assert.match(output, /Lead Source: Sales Lead\/Rep/)
-  assert.match(output, /Lead Source Name: Repair Requestor/)
-  assert.match(output, /Lead Source Email: requestor@example\.invalid/)
+  assert.match(output, /Requester \\\(signed-in user\\\): Signed-in User/)
+  assert.match(output, /Type of Lead Source: Sales Lead\/Rep/)
+  assert.match(output, /Sales Lead\/Rep Name: Repair Requestor/)
+  assert.match(output, /Repair Requestor Email: requestor@example\.invalid/)
+  assert.match(output, /Sales Lead\/Rep Email: requestor@example\.invalid/)
+  const currencyRow = output.indexOf('Currency code: CAD')
+  const requesterRow = output.indexOf('Requester')
+  const requesterEmailRow = output.indexOf('Repair Requestor Email: requestor@example.invalid')
+  const leadSourceRow = output.indexOf('Type of Lead Source: Sales Lead/Rep')
+  const leadNameRow = output.indexOf('Sales Lead/Rep Name: Repair Requestor')
+  const leadEmailRow = output.indexOf('Sales Lead/Rep Email: requestor@example.invalid')
+  const marketRow = output.indexOf('Market: MKO')
+  assert.ok(currencyRow >= 0 && currencyRow < requesterRow && requesterRow < requesterEmailRow &&
+    requesterEmailRow < leadSourceRow && leadSourceRow < leadNameRow &&
+    leadNameRow < leadEmailRow && leadEmailRow < marketRow)
+  assert.equal((output.match(/Type of Lead Source: Sales Lead\/Rep/g) ?? []).length, 1)
+  assert.equal((output.match(/Sales Lead\/Rep Name:/g) ?? []).length, 1)
+  assert.equal((output.match(/Repair Requestor Email:/g) ?? []).length, 1)
+  assert.equal((output.match(/Sales Lead\/Rep Email:/g) ?? []).length, 1)
   assert.doesNotMatch(output, /126110001\\\)/)
   assert.match(output, /Branch: Hamilton \\\(020\\\)/)
   assert.match(output, /Province \/ state: Ontario/)
@@ -73,6 +90,23 @@ test('creates a clearly marked PDF with saved request and pricing values', () =>
   assert.match(output, /Total true cost: 500.00/)
   assert.match(output, /Actual CMII: 28\.57%/)
   assert.equal(estimatePdfFilename(draft), 'REQ-123-draft.pdf')
+})
+
+test('Request Details uses em dashes for empty lead values', () => {
+  const emptyLeadFields = {
+    ...draft,
+    fields: draft.fields.map((field) =>
+      ['re_leadsource', 're_leadcontactname', 're_leadsourceemail'].includes(field.key)
+        ? { ...field, value: '' }
+        : field),
+  }
+  const output = Buffer.from(createEstimatePdf(emptyLeadFields, pricing, 'en', 'CAD')
+    .output('arraybuffer')).toString('latin1')
+
+  assert.match(output, /Sales Lead\/Rep Name: \x97/)
+  assert.match(output, /Repair Requestor Email: \x97/)
+  assert.match(output, /Type of Lead Source: \x97/)
+  assert.match(output, /Sales Lead\/Rep Email: \x97/)
 })
 
 test('submitted PDFs are marked submitted and draft export rejects unsupported statuses', () => {

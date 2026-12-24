@@ -29,7 +29,7 @@ export async function revalidateClone(record: DraftRecord, transport: {
   if (record.jobTypeId && !references.jobTypes.some(row => row.id === record.jobTypeId))
     throw new Error('The source job type is no longer available.')
   const choiceFields = record.fields.filter(field => field.value &&
-    !['re_supervisor', 're_leadcontactname', 're_leadsourceemail', 're_numberoftechs', 're_notesforcttteam', 're_additionalscope', 're_additionallaborhours',
+    !['re_supervisor', 're_leadcontactname', 're_leadsourceemail', 're_numberoftechs', 're_subcontractorcost', 're_notesforcttteam', 're_additionalscope', 're_additionallaborhours',
       're_additionalmaterial', 're_additionalmiscellaneous', 're_usetax', 're_freight'].includes(field.key))
   if (choiceFields.length) {
     const choices = await transport.choices(choiceFields.map(field => field.key))

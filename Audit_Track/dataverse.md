@@ -2,6 +2,30 @@
 
 ## 1. Purpose, evidence and reading guide
 
+### Lead Source defaults and PDF details (local source; not deployed)
+
+The request UI uses the existing `re_repairestimate.re_leadsource`,
+`re_leadcontactname` and `re_leadsourceemail` mappings. Sales Lead/Rep
+selection defaults the name and email from the caller's `systemuser` profile,
+but both fields are editable. If the profile arrives later, fields already
+edited by the user are preserved and untouched fields receive their defaults.
+The existing Save/Submit payload persists the entered values; no schema, API,
+plugin or permission change is introduced.
+
+The saved-record PDF places the existing salesperson value, saved lead email,
+lead-source choice label, saved lead name and the same saved lead email again
+between Currency code and Market. Both email labels therefore show
+`re_leadsourceemail`, not independent addresses. Missing values display `—`;
+the lead fields are not repeated in the later saved-fields section. This
+template is used for request-card downloads and Submit attachments; it does
+not add a Dataverse field. Name and email retain their existing 100- and
+254-character limits respectively.
+
+The app reference records local PDF and mocked browser regression results for
+the source change. Those tests do not establish tenant persistence or delivery.
+No app publication, deployment or live PDF verification was performed for this
+change; the previously documented partial rollout and Submit limitations remain.
+
 ### PR #23 review fixes (local source; not deployed)
 
 No Dataverse table or column changed, and nothing was deployed.
@@ -25,6 +49,33 @@ No Dataverse table or column changed, and nothing was deployed.
   queued. It confirms the Pending outbox row, not email delivery.
 
 Local tests only; no tenant read-back was performed.
+
+### Request Details clone mapping (local source; not deployed)
+
+Existing-request and saved-preset Opportunity cloning now includes the
+complete Lead Source and Request Details field set except explicitly reset
+pricing fields. Existing Dataverse fields and mappings are unchanged. Clone
+revalidation excludes text fields such as subcontractor cost and source-contact
+name/email from choice validation while lead-source choices still validate
+against live metadata. No schema, API or plugin behavior changes.
+
+### Shared Across Package Excel import mapping (local source; not deployed)
+
+The custom-cost Labor and Material Excel parsers map `Shared Across Package`
+in the Equipment Number column to an empty `equipmentNumber` on the generated
+draft labor/material line. No Dataverse column or schema changes are involved;
+the existing draft contract defines an empty assignment as package-wide.
+Specific equipment numbers continue to persist as exact strings. This mapping
+has local source/unit coverage only and is not deployed or tenant-verified.
+
+### Supervisor Name / ID frontend removal (local source; not deployed)
+
+The app no longer renders, requires or saves `re_supervisor` through request
+draft payloads. Existing saved values are ignored when frontend draft data is
+loaded, and opportunity presets/clones no longer copy this field. PDF request
+details no longer include it. The Dataverse `re_supervisor` column and existing
+row values are unchanged; no schema, API, plugin, permission or persistence
+operation was modified.
 
 ### CMII variance vs suggested price (local source; not deployed)
 
@@ -63,12 +114,11 @@ Dataverse schema, Custom API, permission or plugin change is required.
 
 ### Required Repair request details (local frontend source; not deployed)
 
-The app now requires `re_supervisor`, `re_workcenterrequest`,
+The app now requires `re_workcenterrequest`,
 `re_numberoftechs`, `re_hasbeenapproved`, `re_nationalaccount`, `re_emergency`,
 `re_customerbudgeted`, `re_papertype`, `re_consultantinvolved`,
 `re_competingbids`, and `re_proposallanguage` for Next, Save, Submit and
-Calculate. Supervisor is non-whitespace and at most 100 characters; technician
-count is a whole number from 1 through 3. `re_subcontractorcost` and
+Calculate. Technician count is a whole number from 1 through 3. `re_subcontractorcost` and
 `re_statedlaborrate` remain optional. The existing header mappings, API and
 schema are unchanged; these additional requirements are not enforced for
 other API clients by this change. Previously saved incomplete records can be
@@ -2309,7 +2359,7 @@ fakes; actual rollback, caller compatibility and deployment remain unverified.
 
 For Sales Lead/Rep, the Drafts `requestor` operation reads the authenticated
 caller’s `systemuser.fullname` and `internalemailaddress`; the app autofills the
-name/email and makes both fields read-only. Supervisor and Technician values
+name/email as editable defaults. Supervisor and Technician values
 are manually entered. The three values persist through the existing Draft
 field payload and load mapping, appear in generated PDFs, and are mapped to
 submission-email tokens by the generated flow source and both language

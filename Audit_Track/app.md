@@ -50,6 +50,34 @@ change; many use mock CMII values that do not match the entered selling price.
 The share tests now also cover Escape, focus restoration and Tab wrapping.
 These are mocked browser tests and do not prove tenant behaviour.
 
+### Request Details cloning (local source; not deployed)
+
+The Opportunity details and contacts clone section now copies the saved Lead
+Source, Lead Source Name, Lead Source Email, work-centre request, technician
+count, National Account, emergency, subcontractor cost, customer budget,
+paper type, consultant, competing bids and proposal language. `re_hasbeenapproved`
+remains copied in existing-request clones. Selling Price and Stated Rate remain
+intentionally reset; custom labor/material scope and billing/CTT notes remain
+controlled by their separate clone checkboxes.
+
+### Shared Across Package Labor & Material imports (local source; not deployed)
+
+Labor and material Excel imports accept `Shared Across Package` in the
+Equipment Number column. The value is case-insensitive after trimming and
+loads as an empty equipment assignment, matching the app's existing "Share
+across package" control. It applies the imported labor/material row to every
+equipment number in the selected CSTM package. Exact equipment numbers remain
+required for specific assignments. The downloaded templates explain the
+accepted value and local unit coverage verifies labor and material parsing.
+
+### Supervisor Name / ID field removed (local source; not deployed)
+
+The **Supervisor's Name / ID** request control is removed from the Request details
+step in English and French. It is no longer required, validated, cloned as an
+opportunity preset field, or printed in estimate PDFs. Existing Dataverse data
+may remain in `re_supervisor` for compatibility, but the app does not expose or
+map it in the frontend. No Dataverse schema or plugin change is included.
+
 ### Lead Source name schema collision (local source; not deployed)
 
 The user supplied Dev metadata showing `re_leadsourcename` is a read-only
@@ -823,7 +851,7 @@ Local evidence: production build/type-check, ESLint, and all 219 unit tests pass
 
 ### CSTM validation feedback (2026-11-18, local source)
 
-The existing CSTM validation already rejects missing material descriptions and invalid/unassigned CSTM package IDs. After a user attempts to continue or calculate a preview, a blank Material Description is marked `aria-invalid`, gets the existing red invalid-field outline and a field-specific message; an unassigned CSTM package selector is similarly identified when that selector is shown. The duplicate copy of the aggregate CSTM validation message is suppressed. A blank Equipment Number is intentionally valid: “Share across package” means the line is allocated across the package, and helper text now clarifies this rather than marking it invalid or making it required.
+The existing CSTM validation already rejects missing material descriptions and invalid/unassigned CSTM package IDs. After a user attempts to continue or calculate a preview, a blank Material Description is marked `aria-invalid`, gets the existing red invalid-field outline and a field-specific message; an unassigned CSTM package selector is similarly identified when that selector is shown. The duplicate copy of the aggregate CSTM validation message is suppressed. A blank Equipment Number is intentionally valid: “Shared Across Package” means the line is allocated across the package, and helper text now clarifies this rather than marking it invalid or making it required.
 
 No business validation rule, calculation, persistence or Dataverse mapping changed; affected tables/columns: none. Local evidence: build/type-check, ESLint and all 219 unit tests passed; ten mocked Playwright cases passed at 320px/1366px in English/French, covering section order, description highlighting/clearing, optional package-shared equipment, and existing Excel import flows. No tenant data was accessed or changed; deployment and published-app behavior remain unverified.
 
@@ -1367,7 +1395,7 @@ Full Save completion requires title, selected Account, customer name and valid e
 | Branch search dropdown/toggle | Local name/number filtering of fetched market branches | Sets branch; clears equipment/packages/lines/customer when changed |
 | Province/state | Branch-derived, disabled display | Saved province lookup; server country/French validation |
 | Currency | Branch currency reference display | Server context; user does not manually enter FX here |
-| Salesperson | Signed-in user or saved request salesperson | New request server assignment; not free text |
+| Requester (signed-in user) | Display label for the signed-in user or saved request salesperson | Existing salesperson value and new request server assignment are unchanged; not free text |
 | Equipment type / Job type | Active reference dropdowns | Lookup IDs; job type can be empty |
 | Functional Location Description | Manual text; renamed Building Name label | Same `re_buildingname` column; no authoritative building-master lookup |
 | Account search | Searches active imported Accounts by number/name prefix, scoped to current market | `accountsearch`; selected GUID and displayed number/name enter draft and preset payload |
@@ -1541,9 +1569,11 @@ Source: [App](../src/App.tsx), [submission display](../src/data/submissionDelive
 
 ### Submit PDF attachment (local source; not deployed)
 
-The Submit action saves current inputs, renders the PDF from that server-saved request and saved pricing, marks the PDF Submitted, and passes its filename/base64 in the submit request. The Drafts plugin validates the PDF and queues it with the immutable export snapshot; the generated review-email flow reads the linked export payload and attaches it as `application/pdf`. Missing PDF delivery configuration or a failed queue returns an explicit error and does not submit. API callers that omit a PDF use the legacy direct path only when export configuration is absent or disabled; enabled export configuration rejects a missing PDF.
+The Submit action saves current inputs, renders the PDF from that server-saved request and saved pricing, marks the PDF Submitted, and passes its filename/base64 in the submit request. Immediately after Currency code and before Market, Request details prints Requester (signed-in user), Repair Requestor Email, Type of Lead Source, Sales Lead/Rep Name, and Sales Lead/Rep Email, in that order. The lead source uses its choice label; name and email use the final saved request fields. Both email labels use the existing `re_leadsourceemail` value; no separate Sales Lead/Rep email field exists. Empty values display `—`, and the fields are not repeated in the later saved-fields section. The Drafts plugin validates the PDF and queues it with the immutable export snapshot; the generated review-email flow reads the linked export payload and attaches it as `application/pdf`. Missing PDF delivery configuration or a failed queue returns an explicit error and does not submit. API callers that omit a PDF use the legacy direct path only when export configuration is absent or disabled; enabled export configuration rejects a missing PDF.
 
 No new Dataverse columns or workbook attachment behavior are introduced. Focused Node tests passed 44/44; the TypeScript build and changed-file ESLint passed; the backend pricing/plugin suite passed 179/179 and the Drafts console harness passed. Coverage includes saved-record PDF generation, request limits, queue persistence, configuration gating and generated email attachment mapping. No flow/app deployment, tenant verification or real submission email was performed for this change; the Dev export configuration remains a prerequisite.
+
+The local PDF update preserves the existing request mappings and row formatting, uses the selected lead-source choice label, and confirms the existing name row rather than duplicating it. Its corresponding requestor and Sales Lead/Rep email labels intentionally display the same saved email per user confirmation. Empty lead values display `—`. Focused PDF tests passed 3/3, changed-file ESLint passed, and `npm run build` passed with existing dynamic-import/chunk-size warnings. No Dataverse columns or mappings changed. This is source-only; no production deployment or tenant verification occurred.
 
 ## 10. Other pages and controls
 
@@ -1564,7 +1594,12 @@ Each Draft or Submitted request card has an accessible Download action. The acti
 loads the latest saved snapshot through the existing `re_DraftEstimate` load
 operation, retrieves saved pricing and currency, and exports the request fields,
 customer details, equipment, packages, custom labor/material lines and saved
-pricing breakdown to PDF. Draft PDFs are marked `DRAFT`; filenames contain the
+pricing breakdown to PDF. Immediately after Currency code and before Market,
+Request details lists Requester (signed-in user), Repair Requestor Email, Type
+of Lead Source, Sales Lead/Rep Name and Sales Lead/Rep Email, in that order. Both
+email labels use the same saved request email; empty lead values display `—`.
+These fields are not repeated in the later saved-fields section. Draft PDFs
+are marked `DRAFT`; filenames contain the
 Dataverse request number (or record ID if no number is returned) and status.
 Only one PDF generation can run at a time; completion and failures are announced.
 Open draft, View estimate and Clone behavior is unchanged.
@@ -1810,4 +1845,4 @@ npx playwright test -g "affected behavior" --reporter=line --workers=1
 | Accelerated customer verification,2026-11-05 | No app control/data-wiring or publication change | Four bounded parallel read-only verification requests return the same source-mapped values; serial writes, identity/source guards and full read-back remain. Live500-Account read comparison8.67s versus3.54s is not a full-import ETA. Accelerated1,000-row pilot checkpointed38,511 total Accounts; Contacts pending.57 Python tests passed. Editable master fallback and updated lookup app/API publication remain unfinished |
 | Further verified import batches,2026-11-05 | No frontend publication or UI change | Account report reached41,511 verified; ten further Equipment batches added354 verified existing rows (474 total), with branch/location/GUID retained and782 context/44 parent deferrals,318,730 pending and108,370 quarantines.58 Python tests passed. Contacts have no verified rows yet and are queued; checklist renderer now labels that explicitly when reloaded. All-data completion and published autofetch/edit/writeback remain unverified |
 | Customer-independent local navigation,2026-11-05 | User approved Continue without Account/Contact while retaining Save/Submit requirements; branch/building/equipment type and step2 equipment/package gates unchanged | Five focused EN/FR Playwright tests passed, including reaching Review with blank customer email, retained inputs on Back, no draft writes, disabled Save/Submit and existing Account/Contact selection/read-only behavior. TypeScript/Vite build passed with existing chunk-size warning. Tests mock Dataverse; source change not published and no live-app acceptance claim. Importer contracts/master records unchanged; saved server pricing still requires a valid save |
-| Required Lead Source header fields | Request step requires Lead Source, Lead Source Name and Lead Source Email. Name/email fields render after a source is selected; helper text explains this. Sales Lead/Rep uses authenticated caller `systemuser.fullname` and `internalemailaddress` as read-only autofill; Supervisor and Technician require manually entered name/email. Lead-source values are cleared when switching to a manual source. Valid email is enforced; local PDF and email source include all three fields. The local choice loader now maps `re_leadsource` to the verified Dev global choice `re_re_leadsourcechoice`. New requests and clones require a fresh selection; clones/presets intentionally do not reuse requestor-specific fields. | The user reported saving after the earlier app publication. On 2026-12-14 both revised plugin assemblies were verified in Dev, but the corrected frontend mapping and PDF attachment flow remain undeployed. This is a partial, unsafe rollout: do not Submit until the coordinated flow and lock changes are reviewed and verified. Dev metadata returned English choice labels but no French labels. See `dataverse.md` and `plugin.md` for evidence. |
+| Required Lead Source header fields | Request step requires Lead Source, Lead Source Name and Lead Source Email. Name/email fields render after a source is selected; the English Sales Lead/Rep name label is “Sales Lead/Rep Name”; helper text explains this. Sales Lead/Rep uses authenticated caller `systemuser.fullname` and `internalemailaddress` as editable defaults; users may replace them. Defaults apply only after deliberate selection/profile resolution; manually edited fields survive pending profile resolution, and untouched fields still autofill. Supervisor and Technician require manually entered name/email. Lead-source values are cleared when switching to a manual source. Required-name and valid-email checks are unchanged. The shared saved-snapshot PDF template displays Requester (signed-in user), Repair Requestor Email, Type of Lead Source, Sales Lead/Rep Name, and Sales Lead/Rep Email, in that order, after Currency code and before Market. It resolves the choice label and uses final saved name/email, without repeating these fields later. Both email labels use the existing saved `re_leadsourceemail`; no separate Sales Lead/Rep email value exists. This applies to request-card PDFs and submission PDF attachments. The local choice loader maps `re_leadsource` to the verified Dev global choice `re_re_leadsourcechoice`. New requests and clones require a fresh selection; clones/presets intentionally do not reuse requestor-specific fields. | Local regressions verify prefill, the Sales Lead/Rep name label, editable controls, manual Save/Submit values, the exact PDF row order and values in the attached submission PDF, and preservation of an early edit while the profile is pending with autofill of the untouched field. PDF unit tests passed 3/3; focused browser regressions, production build and targeted lint passed; request-validation/PDF/email tests passed. Source only; no frontend publication or live UI/PDF/attachment verification. On 2026-12-14 both revised plugin assemblies were verified in Dev, but the corrected frontend mapping and PDF attachment flow remain undeployed. This is a partial, unsafe rollout: do not Submit until the coordinated flow and lock changes are reviewed and verified. Dev metadata returned English choice labels but no French labels. See `dataverse.md` and `plugin.md` for evidence. |

@@ -90,6 +90,8 @@ async function mockData(page, language, theme, state = 'records') {
     body: `
       export { draftInputs } from '/src/data/draftContract.ts';
       export async function getRequestorProfile() {
+        if (window.__requestorGate) await window.__requestorGate;
+        window.__requestorProfileLoaded = true;
         return { name:'Responsive Test User', email:'requestor@example.invalid' };
       }
       export async function draftOperation(input) {
@@ -430,7 +432,6 @@ async function fillRequiredRequestDetails(page) {
   await page.locator('#request-re_leadsource').selectOption('126110001')
   await page.locator('#request-re_leadcontactname').fill('Test Supervisor')
   await page.locator('#request-re_leadsourceemail').fill('supervisor@example.invalid')
-  await page.locator('#request-re_supervisor').fill('Supervisor')
   await page.locator('#request-re_numberoftechs').fill('1')
   for (const key of ['re_workcenterrequest', 're_hasbeenapproved', 're_nationalaccount', 're_emergency',
     're_customerbudgeted', 're_papertype', 're_consultantinvolved', 're_competingbids']) {
@@ -548,14 +549,21 @@ for (const viewport of viewports) {
       await checkLayout(page, viewport, 'cost inputs')
       await next(page)
       await page.locator('#request-re_sellprice').fill('1500')
+      await page.locator('#request-re_billingplan').selectOption('126110000')
       await page.locator('#request-re_margincomments').fill('Representative margin comment / Commentaire représentatif.')
       await checkLayout(page, viewport, 'pricing')
+      await page.evaluate(() => {
+        window.__pricingOverrides = {
+          re_totaltruecost: 500, re_suggestedprice: 976.75, re_actualcmii: 0.6667,
+          re_recommendedcmii: 0.4881022722, re_cmiivariance: 0.1786,
+        }
+      })
       await next(page)
       await expect(page.locator('.customer-summary')).toContainText('Draft customer')
       await page.locator('details').evaluateAll((details) => details.forEach((el) => { el.open = true }))
       await checkLayout(page, viewport, 'expanded review')
       await expect(page.locator('.footer-next-action')).toBeEnabled()
-      await page.locator('.form-footer > button').click()
+      await page.locator('.form-footer > .tertiary').click()
       await expect(page.locator('#request-re_sellprice')).toHaveValue('1500.00')
     })
   }
@@ -1627,6 +1635,83 @@ async function completeDraft(page, viewport = { width: 1366, height: 768 }, lang
   }, { neutral: neutralPricing, lengths: before })
 }
 
+test('Sales Lead/Rep requestor defaults remain editable and manual values are saved', async ({ page }) => {
+  await completeDraft(page)
+  for (let step = 5; step > 1; step--) await page.locator('.form-footer > button').click()
+
+  const name = page.locator('#request-re_leadcontactname')
+  const email = page.locator('#request-re_leadsourceemail')
+  await page.locator('#request-re_leadsource').selectOption('126110000')
+  await expect(page.locator('label[for="request-re_leadcontactname"]')).toHaveText('Sales Lead/Rep Name*')
+  await expect(name).toHaveValue('Responsive Test User')
+  await expect(email).toHaveValue('requestor@example.invalid')
+  await expect(name).toBeEditable()
+  await expect(email).toBeEditable()
+
+  await name.fill('Alternate Requester')
+  await email.fill('alternate@example.invalid')
+  await expect(name).toHaveValue('Alternate Requester')
+  await expect(email).toHaveValue('alternate@example.invalid')
+  await page.locator('.draft-save-action').click()
+
+  const saved = await page.evaluate(() => window.__draftCalls.at(-1))
+  expect(saved.mode).toBe('save')
+  expect(saved.fields).toContainEqual({ key: 're_leadcontactname', value: 'Alternate Requester' })
+  expect(saved.fields).toContainEqual({ key: 're_leadsourceemail', value: 'alternate@example.invalid' })
+
+  await page.evaluate(() => {
+    window.__pricingOverrides = {
+      re_totaltruecost: 500, re_suggestedprice: 976.75, re_actualcmii: 0.6667,
+      re_recommendedcmii: 0.4881022722, re_cmiivariance: 0.1786,
+    }
+  })
+  for (let step = 1; step < 5; step++) await next(page)
+  await expect(page.locator('.step.current .step-number')).toHaveText('5', { timeout: 30000 })
+  page.once('dialog', (dialog) => dialog.accept())
+  await page.getByRole('button', { name: 'Submit estimate', exact: true }).click()
+  await expect(page.locator('.draft-saved')).toContainText('Estimate submitted')
+
+  const submitted = await page.evaluate(() => window.__draftCalls.at(-1))
+  expect(submitted.mode).toBe('submit')
+  expect(submitted.fields).toContainEqual({ key: 're_leadcontactname', value: 'Alternate Requester' })
+  expect(submitted.fields).toContainEqual({ key: 're_leadsourceemail', value: 'alternate@example.invalid' })
+  expect(submitted.submissionPdf.attachmentBase64).toMatch(/^JVBER/)
+  const pdf = await page.evaluate((base64) => atob(base64), submitted.submissionPdf.attachmentBase64)
+  expect(pdf).toContain('Alternate Requester')
+  expect(pdf).toContain('alternate@example.invalid')
+  const rows = [
+    pdf.indexOf('Requester \\(signed-in user\\): Original Salesperson'),
+    pdf.indexOf('Repair Requestor Email: alternate@example.invalid'),
+    pdf.indexOf('Type of Lead Source: Sales Lead/Rep'),
+    pdf.indexOf('Sales Lead/Rep Name: Alternate Requester'),
+    pdf.indexOf('Sales Lead/Rep Email: alternate@example.invalid'),
+  ]
+  expect(rows.every((row) => row >= 0)).toBe(true)
+  expect(rows).toEqual([...rows].sort((a, b) => a - b))
+})
+
+test('Sales Lead/Rep profile resolution preserves a manually edited field and fills the untouched field', async ({ page }) => {
+  await page.addInitScript(() => {
+    window.__requestorGate = new Promise((resolve) => { window.__releaseRequestorProfile = resolve })
+  })
+  await completeDraft(page)
+  for (let step = 5; step > 1; step--) await page.locator('.form-footer > button').click()
+
+  const name = page.locator('#request-re_leadcontactname')
+  const email = page.locator('#request-re_leadsourceemail')
+  await page.locator('#request-re_leadsource').selectOption('126110000')
+  await name.fill('Early Alternate Requester')
+  await page.evaluate(() => window.__releaseRequestorProfile())
+  await expect(email).toHaveValue('requestor@example.invalid')
+  await expect(name).toHaveValue('Early Alternate Requester')
+  await email.fill('early.alternate@example.invalid')
+  await page.locator('.draft-save-action').click()
+
+  const saved = await page.evaluate(() => window.__draftCalls.at(-1))
+  expect(saved.fields).toContainEqual({ key: 're_leadcontactname', value: 'Early Alternate Requester' })
+  expect(saved.fields).toContainEqual({ key: 're_leadsourceemail', value: 'early.alternate@example.invalid' })
+})
+
 for (const [market, name] of [['126110001', 'CKE'], ['126110002', 'CKQ']]) {
   test(`${name} Proposal pricing matches MKO layout without manual VK13`, async ({ page }) => {
     await completeDraft(page, { width: 1366, height: 900 }, market === '126110002' ? 'fr' : 'en', 'light', market)
@@ -1730,7 +1815,7 @@ for (const language of ['en', 'fr']) test(`Repair request details are required e
   await expect(page.locator('.draft-saved')).toBeVisible()
   for (let index = 0; index < 4; index++) await page.locator('.form-footer > button').click()
 
-  const required = ['re_supervisor', 're_workcenterrequest', 're_numberoftechs', 're_hasbeenapproved',
+  const required = ['re_workcenterrequest', 're_numberoftechs', 're_hasbeenapproved',
     're_nationalaccount', 're_emergency', 're_customerbudgeted', 're_papertype',
     're_consultantinvolved', 're_competingbids', 're_proposallanguage']
   for (const key of required) {
@@ -1741,13 +1826,6 @@ for (const language of ['en', 'fr']) test(`Repair request details are required e
     await expect(page.locator(`label[for="request-${key}"] .required`)).toHaveCount(0)
     await expect(page.locator(`#request-${key}`)).toHaveValue('')
   }
-  await page.locator('#request-re_supervisor').fill('   ')
-  await next(page)
-  await expect(page.locator('#request-re_supervisor-error')).toBeVisible()
-  await expect(page.locator('#request-re_supervisor')).toBeFocused()
-  await page.locator('.draft-save-action').click()
-  await expect(page.locator('#request-re_supervisor-error')).toBeVisible()
-  await page.locator('#request-re_supervisor').fill('Supervisor')
   await page.locator('#request-re_numberoftechs').fill('4')
   await page.locator('.draft-save-action').click()
   await expect(page.locator('#request-re_numberoftechs-error')).toBeVisible()
@@ -4211,7 +4289,7 @@ const requiredFieldCases = [
   { id: 'draft-province', property: 'stateId', disabled: true },
   { id: 'draft-currency', currency: true },
   { id: 'request-re_proposallanguage', field: 're_proposallanguage' },
-  ...['re_supervisor', 're_workcenterrequest', 're_numberoftechs', 're_hasbeenapproved',
+  ...['re_workcenterrequest', 're_numberoftechs', 're_hasbeenapproved',
     're_nationalaccount', 're_emergency', 're_customerbudgeted', 're_papertype',
     're_consultantinvolved', 're_competingbids'].map(field => ({ id: `request-${field}`, field })),
   { id: 'equipment-search', collection: 'equipment' },

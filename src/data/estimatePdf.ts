@@ -11,10 +11,9 @@ export type EstimatePdfReferences = {
 }
 
 const fieldLabels: Record<string, readonly [string, string]> = {
-  re_leadsource: ['Lead Source', 'Source de piste'],
-  re_leadcontactname: ['Lead Source Name', 'Nom de la source de piste'],
-  re_leadsourceemail: ['Lead Source Email', 'Courriel de la source de piste'],
-  re_supervisor: ["Supervisor's Name / ID", 'Nom / ID du superviseur'],
+  re_leadsource: ['Type of Lead Source', 'Type de source de piste'],
+  re_leadcontactname: ['Sales Lead/Rep Name', 'Nom du demandeur de réparation'],
+  re_leadsourceemail: ['Repair Requestor Email', 'Courriel du demandeur de réparation'],
   re_workcenterrequest: ['Work-centre request', 'Centre de travail demandé'],
   re_numberoftechs: ['Number of technicians', 'Nombre de techniciens'],
   re_hasbeenapproved: ['Has it been approved?', 'Déjà approuvé ?'],
@@ -66,6 +65,9 @@ export function createEstimatePdf(record: DraftRecord, pricing: PricingRecord, l
   const contentWidth = pageWidth - margin * 2
   const requestId = record.number?.trim() || record.id
   const draft = record.status === 126110000
+  const savedFields = new Map(record.fields.map(({ key, value }) => [key, value]))
+  const leadSourceValue = savedFields.get('re_leadsource') ?? ''
+  const leadSourceChoice = choices.re_leadsource?.find((item) => String(item.value) === leadSourceValue)
   let y = margin
 
   function header() {
@@ -129,13 +131,21 @@ export function createEstimatePdf(record: DraftRecord, pricing: PricingRecord, l
   row(fr ? 'Type d’équipement' : 'Equipment type', references?.equipmentType ?? '—')
   row(fr ? 'Type de travail' : 'Job type', references?.jobType ?? '—')
   row(fr ? 'Code de devise' : 'Currency code', currencyCode)
-  row(fr ? 'Vendeur' : 'Salesperson', record.salesperson)
+  row(fr ? 'Demandeur (utilisateur connecté)' : 'Requester (signed-in user)', record.salesperson)
+  row(fieldLabels.re_leadsourceemail[fr ? 1 : 0], savedFields.get('re_leadsourceemail'))
+  row(fieldLabels.re_leadsource[fr ? 1 : 0], leadSourceChoice
+    ? fr ? leadSourceChoice.fr || leadSourceChoice.en : leadSourceChoice.en
+    : numericPdfValue(leadSourceValue, 're_leadsource'))
+  row(fieldLabels.re_leadcontactname[fr ? 1 : 0], savedFields.get('re_leadcontactname'))
+  row(fr ? 'Courriel du représentant commercial' : 'Sales Lead/Rep Email',
+    savedFields.get('re_leadsourceemail'))
   row(fr ? 'Marché' : 'Market', { 126110000: 'MKO', 126110001: 'CKE', 126110002: 'CKQ' }[record.market])
   row(fr ? 'Version enregistrée' : 'Saved version', record.version)
   row(fr ? 'État de livraison' : 'Export delivery state', record.exportDelivery?.state)
 
   section(fr ? 'Champs enregistrés de la demande' : 'Saved request fields')
   for (const field of record.fields) {
+    if (['re_leadsource', 're_leadcontactname', 're_leadsourceemail'].includes(field.key)) continue
     const option = choices[field.key]?.find((item) => String(item.value) === field.value)
     const choiceLabel = option ? (fr ? option.fr || option.en : option.en) : undefined
     row(fieldLabels[field.key]?.[fr ? 1 : 0] ?? field.key,
