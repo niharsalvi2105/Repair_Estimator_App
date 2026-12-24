@@ -2380,3 +2380,25 @@ Save as described above; frontend/email flow deployment was not performed in
 this continuation. Dataverse CLI sign-in required admin consent, so the current
 user's `systemuser` profile read and publisher metadata remain independently
 unverified. Confirm profile access for the app's user role.
+
+### Mocked estimate-flow browser coverage
+
+The local Playwright additions exercise opportunity details, equipment and
+package selection, and costs using browser-side Dataverse stand-ins
+(`e2e/helpers/mockApp.ts`). They do not change production tables, columns,
+API operations, mappings or persistence. The mock supplies choice values
+including `re_leadsource` and `re_timecategory`, branch, equipment and package
+references, account/contact search results, a requestor profile and pricing
+values. Its draft operation retains a simulated snapshot in browser memory,
+not Dataverse, and supplies package hours and material for the cost preview.
+
+The tests expect required opportunity and request fields to block navigation,
+including technician counts outside 1–3; equipment and package selections
+are required on the next step. Cost cases exercise tax and freight limits of
+0–100, nonnegative additional costs and a preview unavailable without a time
+category. Package assignment validation is not exercised, and an empty time
+category is not asserted to block Next. See [the app reference](app.md) for
+the scenarios and reported local Playwright results. These mocked results do
+not verify actual Dataverse records, permissions, pricing, plugin behavior or
+deployment; no tenant verification or deployment was performed for this
+test-only change.
